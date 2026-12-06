@@ -9,6 +9,7 @@ pluginManagement {
         maven { url 'https://maven.aliyun.com/repository/google' }
         maven { url 'https://maven.aliyun.com/repository/central' }
         maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
         gradlePluginPortal()
         mavenCentral()
     }
@@ -22,20 +23,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-
-
-rootProject.name = 'datahotload'
-
-include 'core'
-include 'fabric:V1_21_1'
-project(':fabric:V1_21_1').projectDir = file('fabric/V1_21_1')
-
-include 'neoforge:V1_21_1'
-project(':neoforge:V1_21_1').projectDir = file('neoforge/V1_21_1')
-
-include 'bukkit:V1_21_1'
-project(':bukkit:V1_21_1').projectDir = file('bukkit/V1_21_1')
-
 
 rootProject.name = 'datahotload'
 

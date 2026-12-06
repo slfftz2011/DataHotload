@@ -44,16 +44,19 @@ com.slfftz.datahotload.core
 ### Key Components
 
 #### 1. DatapackWatcher
-- Uses `java.nio.file.WatchService` to monitor `world/datapacks` directory
-- Detects CREATE, MODIFY, DELETE events on `.zip` files and directories
-- Debounces rapid changes (500ms cooldown) to avoid reload spamming
-- Notifies `ServerEntryPoint` when a reload should be triggered
+- Uses `java.nio.file.WatchService` to monitor `world/datapacks` directory and every subdirectory
+- Detects CREATE, MODIFY, DELETE events on `.zip` files, on datapack folders (including files inside an unpacked pack), and on nested directories
+- Ignores editor/OS artifacts (`*.tmp`, `*~`, `*.swp`, dotfiles) and loose files that are not datapacks
+- Debounces rapid changes with a single scheduled executor (500ms) so a burst of file operations fires exactly one reload
 
 #### 2. DatapackReloader (Interface)
+- Implementations must provide the asynchronous entry point `reloadAllDatapacks()`; the blocking `reload()` is derived from it
 - Loader-specific implementations call the vanilla reload API:
-  - Fabric/NeoForge: `MinecraftServer#reloadResources(...)` 
-  - Bukkit/Paper: `Bukkit.reloadDataPack()` or Paper's `Server#reloadDataPacks()`
+  - Fabric/NeoForge: `MinecraftServer#reloadResources(Collection<String>)`, chained so the future completes when the reload actually finished
+  - Bukkit/Paper: no API exists (`Bukkit#reloadData()` only reloads whitelist/ops/bans), so the vanilla path is invoked through NMS reflection: `getPackRepository()` → `reload()` → `getSelectedIds()` → `reloadResources(Collection)`
 - Returns a `ReloadResult` containing success status and any errors
+
+Ordering matters: the pack repository is rescanned **before** the enabled ids are read. Reading the ids first and restoring them after the rescan (`setEnabledProfiles(old)`) silently drops a datapack that was just added - the reload then reports success while the new pack is still inactive.
 
 #### 3. DataHotloadPayload
 - Contains: error message, stack trace, datapack name, timestamp, severity
@@ -74,22 +77,24 @@ Each loader module implements three adapter layers:
 3. **Reload Adapter** - Implements `DatapackReloader` using loader's server API
 
 ### Fabric Implementation
-- `DataHotloadFabric` implements `ModInitializer` (common)
+- `DataHotloadFabric` implements `ModInitializer` (common: payload registration + hook install)
 - `DataHotloadFabricClient` implements `ClientModInitializer`
 - `DataHotloadFabricServer` implements `DedicatedServerModInitializer`
+- Server wiring lives in `FabricServerHooks.install()`, guarded so the main and the dedicated-server entry point do not both start a watcher (on a dedicated server both entry points run)
 - Networking: `ServerPlayNetworking` + `PayloadTypeRegistry` (1.20.2+ style)
-- Reload: `MinecraftServer#reloadResources(Collection, Collection, Executor, Executor)`
+- Reload: `MinecraftServer#reloadResources(Collection<String>)`
 
 ### NeoForge Implementation
 - `DataHotloadNeoForge` with `@Mod` annotation
-- Client setup via `RegisterClientExtensionsEvent` or `FMLClientSetupEvent`
-- Networking: `RegisterPayloadHandlersEvent` + `CustomPayload`
-- Reload: `MinecraftServer#reloadResources(...)` via `ServerLifecycleHooks`
+- Client side handled by `NeoForgeClient` (created only when `FMLEnvironment.dist == Dist.CLIENT`)
+- Networking: `RegisterPayloadHandlersEvent` + `CustomPacketPayload`
+- Reload: `MinecraftServer#reloadResources(Collection<String>)`
 
 ### Bukkit Implementation
 - `DataHotloadBukkit` extends `JavaPlugin`
 - Networking: Plugin Messaging Channel (`slfftz:datahotload`) via `Messenger`
-- Reload: Paper API `Server#reloadDataPacks()` (with fallback to reflection for Spigot)
+- Reload: NMS reflection (`getPackRepository()` → `reload()` → `getSelectedIds()` → `reloadResources(Collection)`) - neither Bukkit nor Paper exposes a datapack reload API
+- The reload runs inline when the caller is already on the main thread; blocking on a task that needs that thread would deadlock `/datahotload reload`
 - Note: Bukkit clients need the corresponding mod installed to receive payloads
 
 ## Data Flow

@@ -10,12 +10,12 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 /**
  * Client-side Fabric mod entry point.
  * <p>
- * Registers the global payload receiver for S2C packets and delegates
- * received data to the core {@link ClientEntryPoint}.
+ * Registers the global payload receiver for S2C packets and delegates received
+ * data to the core {@link ClientEntryPoint}.
  * <p>
- * TODO: Implement a real {@link com.slfftz.datahotload.core.common.api.GuiRenderer}
- * to display error notifications and detailed screens in-game.
- * Currently GuiRenderer is null and errors are only logged to console.
+ * TODO: implement a real {@link com.slfftz.datahotload.core.common.api.GuiRenderer}
+ * (HUD toast + error screen). Until then received errors are logged and kept in
+ * {@link ClientEntryPoint#getHistory()}.
  */
 public class DataHotloadFabricClient implements ClientModInitializer {
 
@@ -23,18 +23,13 @@ public class DataHotloadFabricClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        // TODO: Replace null with a concrete GuiRenderer implementation
-        // (HUD toast notifications + detailed error screen with stack trace viewer)
         clientEntryPoint = new ClientEntryPoint(null, ErrorAnalyzer.NOOP);
 
-        // Register the receiver for S2C payloads from the server
         ClientPlayNetworking.registerGlobalReceiver(
                 DataHotloadPayloadS2C.ID,
                 (payload, context) -> {
-                    // Ensure we run on the client render thread
-                    context.client().execute(() ->
-                            clientEntryPoint.onPayloadReceived(payload.payload())
-                    );
+                    // Hop to the client thread before touching any game state.
+                    context.client().execute(() -> clientEntryPoint.onPayloadReceived(payload.payload()));
                 }
         );
 

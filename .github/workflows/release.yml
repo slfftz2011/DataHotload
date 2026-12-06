@@ -41,8 +41,8 @@ jobs:
           mkdir -p release-artifacts
           find . -path "*/build/libs/*.jar" \
             ! -name "*-sources.jar" \
+            ! -name "*-javadoc.jar" \
             ! -name "*-dev.jar" \
-            ! -name "*-shadow.jar" \
             -exec cp {} release-artifacts/ \;
           ls -la release-artifacts/
 

@@ -9,7 +9,16 @@ public final class DataHotloadConstants {
 
     public static final String MOD_ID = "datahotload";
     public static final String MOD_NAME = "DataHotload";
-    public static final String VERSION = "1.0.0";
+
+    /**
+     * Fallback version, used when the jar manifest carries no
+     * {@code Implementation-Version}. Keep in sync with {@code mod_version}
+     * in {@code gradle.properties}.
+     */
+    private static final String FALLBACK_VERSION = "0.1.0-snapshot";
+
+    /** Resolved mod version (jar manifest first, bundle default second). */
+    public static final String VERSION = resolveVersion();
 
     /** Network channel namespace used by all loaders. */
     public static final String CHANNEL_NAMESPACE = "slfftz";
@@ -24,4 +33,12 @@ public final class DataHotloadConstants {
 
     /** Subdirectory name for datapacks within a world folder. */
     public static final String DATAPACKS_DIR = "datapacks";
+
+    private static String resolveVersion() {
+        Package pkg = DataHotloadConstants.class.getPackage();
+        String implementationVersion = pkg != null ? pkg.getImplementationVersion() : null;
+        return implementationVersion != null && !implementationVersion.isBlank()
+                ? implementationVersion
+                : FALLBACK_VERSION;
+    }
 }

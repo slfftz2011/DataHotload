@@ -1,10 +1,9 @@
 plugins {
     id 'java'
-    id 'com.github.johnrengelman.shadow' version '8.1.1'
 }
 
 base {
-    archivesName = "datahotload-bukkit-1.21+"
+    archivesName = "datahotload-bukkit-1.21"
 }
 
 repositories {
@@ -15,28 +14,25 @@ repositories {
     mavenCentral()
 }
 
+configurations {
+    // Resolved separately so the core classes can be embedded into the plugin jar.
+    bundleCore {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
 dependencies {
     // Paper API (1.21.1) - compileOnly, provided by the server at runtime.
     // Paper API is a superset of the Bukkit/Spigot API.
     compileOnly 'io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT'
 
-    // Core module - shaded into the final plugin jar.
-    // Bukkit does not support modular classloading for libraries the way
-    // Fabric/NeoForge do, so core classes must be bundled into the plugin jar.
+    // Core module - compiled against and embedded into the final plugin jar.
+    // Bukkit has no nested-jar support like Fabric/NeoForge, so the core classes
+    // must live inside the plugin jar itself.
     implementation project(':core')
-}
-
-// The shadowJar task produces the deployable fat jar containing both the
-// Bukkit adapter classes and the core classes.
-shadowJar {
-    archiveClassifier.set('')
-    // No relocations needed: packages are already namespaced under com.slfftz.
-}
-
-// Make `build` depend on the shadowed jar so `gradlew build` produces the
-// artifact that should be dropped into the server's plugins/ folder.
-build {
-    dependsOn tasks.named('shadowJar')
+    bundleCore project(':core')
 }
 
 java {
@@ -46,4 +42,32 @@ java {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 21
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def replaceProperties = [
+            version: project.version
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['plugin.yml']) {
+        expand replaceProperties
+    }
+}
+
+// Single deployable artifact: plugin classes + core classes, no shadow plugin
+// (shadow 8.1.1 produced a jar with the same name as the plain jar).
+tasks.named('jar', Jar).configure {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn configurations.bundleCore
+    from({ configurations.bundleCore.collect { it.isDirectory() ? it : zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+    }
+    manifest {
+        attributes(
+                'Implementation-Title': 'DataHotload Bukkit Adapter',
+                'Implementation-Version': project.version
+        )
+    }
 }

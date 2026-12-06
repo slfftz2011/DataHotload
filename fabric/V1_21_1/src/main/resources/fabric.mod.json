@@ -1,15 +1,14 @@
 {
   "schemaVersion": 1,
-  "id": "datahotload",
-  "version": "1.0.0",
-  "name": "DataHotload",
-  "description": "Hot-reload datapacks without restarting the server. Watches the world datapacks directory and automatically reloads on file changes, with client-side error reporting.",
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "${mod_description}",
   "authors": [
     "slfftz"
   ],
   "contact": {},
   "license": "MIT",
-  "icon": "assets/datahotload/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [
@@ -23,9 +22,9 @@
     ]
   },
   "depends": {
-    "fabricloader": ">=0.16.5",
+    "fabricloader": ">=${loader_version}",
     "fabric-api": "*",
-    "minecraft": "~1.21.1",
+    "minecraft": "~${minecraft_version}",
     "java": ">=21"
   }
 }

@@ -1,5 +1,6 @@
 package com.slfftz.datahotload.core.server;
 
+import com.slfftz.datahotload.core.common.DataHotloadConstants;
 import com.slfftz.datahotload.core.common.network.DataHotloadPayload;
 import com.slfftz.datahotload.core.common.network.NetworkHandler;
 
@@ -7,15 +8,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.CompletionException;
 
 /**
  * Server-side lifecycle manager that ties together the datapack watcher,
  * reloader, and network handler.
  * <p>
- * Loader-specific server initializers create an instance, start the watcher,
- * and the entry point handles reload triggering and error broadcasting.
+ * Loader-specific server initializers create an instance and call {@link #start()};
+ * the entry point then handles reload triggering and error broadcasting.
+ * <p>
+ * The reload completion callback runs on the loader's server thread, while
+ * {@link #getErrorHistory()} may be read from a command thread, so the error
+ * history is guarded and bounded.
  *
  * @param <P> the loader-specific player type
  */
@@ -23,16 +31,21 @@ public class ServerEntryPoint<P> {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ServerEntryPoint.class);
 
+    /** Upper bound for the in-memory error history. */
+    public static final int MAX_ERROR_HISTORY = 50;
+
     private final DatapackWatcher watcher;
     private final DatapackReloader reloader;
     private final NetworkHandler<P> networkHandler;
-    private final List<DataHotloadPayload> errorHistory = new ArrayList<>();
+
+    private final Object historyLock = new Object();
+    private final Deque<DataHotloadPayload> errorHistory = new ArrayDeque<>();
 
     public ServerEntryPoint(Path worldDir, DatapackReloader reloader, NetworkHandler<P> networkHandler) {
-        Path datapacksDir = worldDir.resolve("datapacks");
         this.reloader = reloader;
         this.networkHandler = networkHandler;
-        this.watcher = new DatapackWatcher(datapacksDir, this::onDatapackChanged);
+        this.watcher = new DatapackWatcher(worldDir.resolve(DataHotloadConstants.DATAPACKS_DIR),
+                this::onDatapackChanged);
     }
 
     /**
@@ -44,7 +57,7 @@ public class ServerEntryPoint<P> {
             watcher.start();
             LOGGER.info("[DataHotload] Server entry point started");
         } catch (Exception e) {
-            LOGGER.error("[DataHotload] Failed to start server entry point: " + e.getMessage(), e);
+            LOGGER.error("[DataHotload] Failed to start server entry point", e);
         }
     }
 
@@ -60,33 +73,39 @@ public class ServerEntryPoint<P> {
      * Called by the watcher when a datapack change is detected (after debounce).
      */
     private void onDatapackChanged(String datapackName) {
-        LOGGER.info("[DataHotload] Datapack change detected: " + datapackName + ", triggering reload...");
+        if (!reloader.isAvailable()) {
+            LOGGER.warn("[DataHotload] Datapack change detected in {} but the reloader is not available", datapackName);
+            return;
+        }
+        LOGGER.info("[DataHotload] Datapack change detected: {}, triggering reload...", datapackName);
 
+        long start = System.currentTimeMillis();
         try {
-            reloader.reloadAllDatapacks()
-                    .whenComplete((v, t) -> {
-                        long duration = 0; // 如果需要可以由 ReloadResult 填充或记录时间
-                        if (t == null) {
-                            LOGGER.info("[DataHotload] Reload succeeded");
-                        } else {
-                            Throwable cause = t instanceof java.util.concurrent.CompletionException ? t.getCause() : t;
-                            LOGGER.error("[DataHotload] Reload failed: " + cause.getMessage(), cause);
-                            // 构造 ReloadResult.failure 并广播
-                            ReloadResult result = ReloadResult.failure(datapackName, cause, duration);
-                            broadcastError(result);
-                        }
-                    });
+            reloader.reloadAllDatapacks().whenComplete((v, t) -> {
+                long duration = System.currentTimeMillis() - start;
+                if (t == null) {
+                    LOGGER.info("[DataHotload] Reload succeeded in {} ms", duration);
+                    return;
+                }
+                Throwable cause = t instanceof CompletionException && t.getCause() != null ? t.getCause() : t;
+                LOGGER.error("[DataHotload] Reload failed after " + duration + " ms", cause);
+                broadcastError(ReloadResult.failure(datapackName, cause, duration));
+            });
         } catch (Exception e) {
-            LOGGER.error("[DataHotload] Failed to start reload: " + e.getMessage(), e);
-            broadcastError(ReloadResult.failure(datapackName, e, 0));
+            LOGGER.error("[DataHotload] Failed to start reload", e);
+            broadcastError(ReloadResult.failure(datapackName, e, System.currentTimeMillis() - start));
         }
     }
 
     /**
-     * Manually trigger a reload (e.g., via command).
+     * Manually trigger a reload (e.g. via command) and broadcast failures to clients.
      */
     public ReloadResult triggerReload() {
-        return reloader.reload();
+        ReloadResult result = reloader.reload();
+        if (!result.isSuccess()) {
+            broadcastError(result);
+        }
+        return result;
     }
 
     private void broadcastError(ReloadResult result) {
@@ -97,12 +116,24 @@ public class ServerEntryPoint<P> {
                 result.getStackTrace() != null ? result.getStackTrace() : new ArrayList<>()
         );
 
-        errorHistory.add(payload);
-        networkHandler.sendToAllPlayers(payload);
+        synchronized (historyLock) {
+            errorHistory.addLast(payload);
+            while (errorHistory.size() > MAX_ERROR_HISTORY) {
+                errorHistory.removeFirst();
+            }
+        }
+
+        try {
+            networkHandler.sendToAllPlayers(payload);
+        } catch (Exception e) {
+            LOGGER.warn("[DataHotload] Failed to broadcast error payload: {}", e.getMessage());
+        }
     }
 
     public List<DataHotloadPayload> getErrorHistory() {
-        return new ArrayList<>(errorHistory);
+        synchronized (historyLock) {
+            return new ArrayList<>(errorHistory);
+        }
     }
 
     public DatapackWatcher getWatcher() {

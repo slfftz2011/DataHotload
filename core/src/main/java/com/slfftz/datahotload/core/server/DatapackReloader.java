@@ -4,50 +4,44 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Loader-agnostic interface for triggering a datapack reload.
- *
- * Implementations may provide either the synchronous reload() -> ReloadResult
- * API or the asynchronous reloadAllDatapacks() -> CompletableFuture<Void>.
- * Default methods bridge the two so older/newer implementations interoperate.
+ * <p>
+ * Implementations must provide the asynchronous entry point
+ * {@link #reloadAllDatapacks()}; {@link #reload()} is a blocking convenience
+ * wrapper derived from it.
+ * <p>
+ * The blocking call must never be performed on the thread that the reload itself
+ * is scheduled on (the server main thread) or it deadlocks. Implementations that
+ * schedule work on the server thread should therefore also override
+ * {@link #reload()} and run inline when already on that thread.
  */
 public interface DatapackReloader {
 
     /**
-     * Asynchronous API: trigger a reload and return a CompletableFuture that
-     * completes when the reload finishes. Implementations that prefer async
-     * behaviour should override this.
+     * Asynchronous API: trigger a reload and return a future that completes when the
+     * reload has actually finished (not merely been submitted).
      */
-    default CompletableFuture<Void> reloadAllDatapacks() {
-        // Default bridges to synchronous reload()
-        ReloadResult result = reload();
-        if (result.isSuccess()) {
-            return CompletableFuture.completedFuture(null);
-        } else {
-            CompletableFuture<Void> f = new CompletableFuture<>();
-            f.completeExceptionally(new RuntimeException(result.getErrorMessage()));
-            return f;
-        }
-    }
+    CompletableFuture<Void> reloadAllDatapacks();
 
     /**
-     * Synchronous API returning a ReloadResult (used by ServerEntryPoint).
-     * Implementations that prefer sync behaviour should override this.
+     * Blocking API returning a {@link ReloadResult}.
+     * <p>
+     * Implementations that are safe to call from the server thread should override
+     * this to avoid blocking on a future that can only be completed by that thread.
      */
     default ReloadResult reload() {
         long start = System.currentTimeMillis();
         try {
             reloadAllDatapacks().join();
-            long duration = System.currentTimeMillis() - start;
-            return ReloadResult.success(null, duration); // datapack name unknown here
-        } catch (Exception e) {
-            long duration = System.currentTimeMillis() - start;
+            return ReloadResult.success(null, System.currentTimeMillis() - start);
+        } catch (RuntimeException e) {
+            // join() wraps failures in CompletionException
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            return ReloadResult.failure(null, cause, duration);
+            return ReloadResult.failure(null, cause, System.currentTimeMillis() - start);
         }
     }
 
     /**
-     * Whether the reloader is currently available on this server instance.
-     * Implementations should override this.
+     * Whether the reloader is currently able to run on this server instance.
      */
     boolean isAvailable();
 }

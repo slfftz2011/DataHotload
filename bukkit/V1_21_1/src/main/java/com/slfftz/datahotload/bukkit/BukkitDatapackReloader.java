@@ -6,78 +6,92 @@ import com.slfftz.datahotload.core.server.ReloadResult;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Bukkit/Paper implementation of {@link DatapackReloader}.
  * <p>
- * Reload strategy, in order:
+ * Neither Bukkit nor Paper exposes an API to reload datapacks:
+ * {@code Bukkit#reloadData()} only re-reads the whitelist/ops/bans and
+ * {@code io.papermc.paper.datapack.DatapackManager} is read-only, so the same
+ * path as the vanilla {@code /reload} command is used through NMS reflection:
  * <ol>
- *   <li>Try the Bukkit/Paper static API {@code Bukkit.reloadDataPack()}
- *       (available since Bukkit 1.20.5 / Paper 1.20.5). This is the preferred
- *       path on a Paper 1.21.1 server.</li>
- *   <li>If that method does not exist (e.g. vanilla Spigot without the
- *       Paper patch), fall back to NMS reflection: resolve the
- *       {@code MinecraftServer} instance via {@code CraftServer#getServer()}
- *       and invoke {@code reloadResources(...)}.</li>
+ *   <li>{@code MinecraftServer#getPackRepository()} - the pack repository</li>
+ *   <li>{@code PackRepository#reload()} - rescan {@code world/datapacks}</li>
+ *   <li>{@code PackRepository#getSelectedIds()} - selection after the rescan,
+ *       which is what makes a newly dropped datapack take effect</li>
+ *   <li>{@code MinecraftServer#reloadResources(Collection)} - the actual reload</li>
  * </ol>
- * All exceptions are caught and wrapped into {@link ReloadResult#failure}.
+ * The reflected names are Mojang official ones, which is what Paper 1.20.5+ and
+ * NeoForge use at runtime; on a server that still runs Spigot mappings the lookup
+ * fails and a descriptive error is returned instead of silently doing nothing.
+ * <p>
+ * All of this must run on the main server thread. {@link #reload()} therefore runs
+ * inline when it is already on that thread - blocking on a task that itself needs
+ * the main thread would deadlock - and only waits when called from another thread.
  */
 public class BukkitDatapackReloader implements DatapackReloader {
 
+    private static final long RELOAD_TIMEOUT_SECONDS = 60;
+
     private final JavaPlugin plugin;
 
-    /** Name of the datapack that most recently changed (updated by the main class via command/watcher context). */
+    /** Name of the datapack that most recently changed. */
     private volatile String lastChangedDatapackName = "unknown";
+
+    /** Result of the most recent synchronous reload, readable from a waiting thread. */
+    private volatile ReloadResult lastResult;
 
     public BukkitDatapackReloader(JavaPlugin plugin) {
         this.plugin = plugin;
     }
 
-    /**
-     * 同步执行 datapack reload 的实际逻辑（私有方法，非接口方法）。
-     */
-    private ReloadResult doReload() {
-        long start = System.currentTimeMillis();
-        String name = lastChangedDatapackName;
-        try {
-            tryBukkitApiReload();
-            return ReloadResult.success(name, System.currentTimeMillis() - start);
-        } catch (BukkitApiUnavailableException unavailable) {
-            // Primary API missing -> try NMS reflection fallback
-            try {
-                tryNmsReload();
-                return ReloadResult.success(name, System.currentTimeMillis() - start);
-            } catch (Throwable t2) {
-                plugin.getLogger().severe("[DataHotload] NMS reload fallback also failed: " + t2.getMessage());
-                return ReloadResult.failure(name, t2, System.currentTimeMillis() - start);
-            }
-        } catch (Throwable t) {
-            plugin.getLogger().severe("[DataHotload] Datapack reload failed: " + t.getMessage());
-            return ReloadResult.failure(name, t, System.currentTimeMillis() - start);
+    @Override
+    public ReloadResult reload() {
+        if (Bukkit.isPrimaryThread()) {
+            return doReload();
         }
+        try {
+            reloadAllDatapacks().get(RELOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ReloadResult.failure(lastChangedDatapackName, e, 0);
+        } catch (TimeoutException e) {
+            return ReloadResult.failure(lastChangedDatapackName, e, RELOAD_TIMEOUT_SECONDS * 1000);
+        } catch (Exception e) {
+            // The real failure is recorded by doReload() on the main thread.
+            plugin.getLogger().fine("[DataHotload] Async reload finished with " + e.getMessage());
+        }
+        ReloadResult result = lastResult;
+        return result != null
+                ? result
+                : ReloadResult.failure(lastChangedDatapackName,
+                        new IllegalStateException("Reload task did not run"), 0);
     }
 
     @Override
     public CompletableFuture<Void> reloadAllDatapacks() {
         final CompletableFuture<Void> future = new CompletableFuture<>();
+        final Runnable task = () -> {
+            ReloadResult result = doReload();
+            if (result.isSuccess()) {
+                future.complete(null);
+            } else {
+                future.completeExceptionally(new RuntimeException(result.getErrorMessage()));
+            }
+        };
+
+        if (Bukkit.isPrimaryThread()) {
+            task.run();
+            return future;
+        }
         try {
-            // Schedule synchronous reload on the main server thread using runTask
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                try {
-                    ReloadResult result = doReload();
-                    if (result.isSuccess()) {
-                        future.complete(null);
-                    } else {
-                        future.completeExceptionally(new RuntimeException(result.getErrorMessage()));
-                    }
-                } catch (Throwable t) {
-                    future.completeExceptionally(t);
-                }
-            });
+            Bukkit.getScheduler().runTask(plugin, task);
         } catch (Throwable t) {
             future.completeExceptionally(t);
         }
@@ -85,49 +99,47 @@ public class BukkitDatapackReloader implements DatapackReloader {
     }
 
     /**
-     * Invoke {@code Bukkit.reloadDataPack()} via reflection so this class
-     * compiles even against API versions that do not declare the method.
-     *
-     * @throws BukkitApiUnavailableException if the static method is absent
-     * @throws ReflectiveOperationException    if invocation fails
+     * Runs the reload on the calling thread (must be the main server thread).
      */
-    private void tryBukkitApiReload() throws ReflectiveOperationException, BukkitApiUnavailableException {
-        Method m;
+    private ReloadResult doReload() {
+        long start = System.currentTimeMillis();
+        String name = lastChangedDatapackName;
+        ReloadResult result;
         try {
-            m = Bukkit.class.getMethod("reloadDataPack");
-        } catch (NoSuchMethodException e) {
-            throw new BukkitApiUnavailableException(e);
+            reloadViaNms();
+            result = ReloadResult.success(name, System.currentTimeMillis() - start);
+        } catch (Throwable t) {
+            Throwable cause = t instanceof InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+            plugin.getLogger().severe("[DataHotload] Datapack reload failed: " + cause);
+            result = ReloadResult.failure(name, cause, System.currentTimeMillis() - start);
         }
-        m.invoke(null);
+        lastResult = result;
+        return result;
     }
 
-    /**
-     * Fallback: reflectively call {@code MinecraftServer#reloadResources(...)}.
-     */
-    private void tryNmsReload() throws Exception {
+    private void reloadViaNms() throws Exception {
         Object craftServer = Bukkit.getServer();
-        Method getServer = craftServer.getClass().getMethod("getServer");
-        Object minecraftServer = getServer.invoke(craftServer);
+        Object minecraftServer = craftServer.getClass().getMethod("getServer").invoke(craftServer);
 
-        Method reload = minecraftServer.getClass().getMethod(
-                "reloadResources",
-                Collection.class, Collection.class,
-                java.util.concurrent.Executor.class,
-                java.util.concurrent.Executor.class);
+        Object packRepository = minecraftServer.getClass().getMethod("getPackRepository").invoke(minecraftServer);
 
-        @SuppressWarnings("unchecked")
-        CompletableFuture<Object> future = (CompletableFuture<Object>) reload.invoke(
-                minecraftServer,
-                Collections.emptyList(), Collections.emptyList(),
-                (java.util.concurrent.Executor) CompletableFuture::runAsync,
-                minecraftServer);
+        // Rescan world/datapacks first; reload() rebuilds the selection and thereby
+        // picks up newly added packs and drops removed ones.
+        Method repositoryReload = packRepository.getClass().getMethod("reload");
+        repositoryReload.invoke(packRepository);
 
-        // Block until the (async) reload completes so timing/error reporting
-        // in ReloadResult is accurate.
-        future.join();
+        Object enabled = packRepository.getClass().getMethod("getSelectedIds").invoke(packRepository);
+        if (!(enabled instanceof Collection<?> enabledIds)) {
+            throw new IllegalStateException("Unexpected type for PackRepository#getSelectedIds: "
+                    + (enabled == null ? "null" : enabled.getClass().getName()));
+        }
+
+        Method reloadResources = minecraftServer.getClass().getMethod("reloadResources", Collection.class);
+        Object future = reloadResources.invoke(minecraftServer, enabledIds);
+        if (future instanceof CompletableFuture<?> completableFuture) {
+            completableFuture.join();
+        }
     }
-
-    // ---- DatapackReloader 接口实现 ----
 
     @Override
     public boolean isAvailable() {
@@ -136,12 +148,5 @@ public class BukkitDatapackReloader implements DatapackReloader {
 
     public void setLastChangedDatapackName(String name) {
         this.lastChangedDatapackName = (name != null && !name.isBlank()) ? name : "unknown";
-    }
-
-    /** Thrown internally when the Bukkit static reload API is not present on this server. */
-    private static final class BukkitApiUnavailableException extends Exception {
-        BukkitApiUnavailableException(Throwable cause) {
-            super(cause);
-        }
     }
 }

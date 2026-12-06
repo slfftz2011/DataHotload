@@ -2,8 +2,8 @@ package com.slfftz.datahotload.neoforge.network;
 
 import com.slfftz.datahotload.core.common.DataHotloadConstants;
 import com.slfftz.datahotload.core.common.network.DataHotloadPayload;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -16,7 +16,6 @@ import java.util.Objects;
  * <p>
  * Serialization delegates to the core payload's own binary format via
  * {@link DataHotloadPayload#encode()} and {@link DataHotloadPayload#decode(byte[])}.
- * The wire format is simply the raw byte array produced by the core encoder.
  * <p>
  * Channel ID: {@value DataHotloadConstants#CHANNEL_ID}
  */
@@ -32,25 +31,37 @@ public record NeoForgePayload(DataHotloadPayload inner) implements CustomPacketP
             );
 
     /**
-     * Stream codec for encoding/decoding this payload on the network buffer.
-     * <p>
-     * Encoding: writes a varint length prefix followed by the raw bytes from
-     * {@link DataHotloadPayload#encode()}.
-     * Decoding: reads the varint length, then the bytes, and calls
-     * {@link DataHotloadPayload#decode(byte[])}.
+     * Wire format: VarInt length prefix followed by the raw bytes of
+     * {@link DataHotloadPayload#encode()}. The length is validated before the array
+     * is allocated so a corrupt or hostile packet cannot request an arbitrary buffer.
      */
     public static final StreamCodec<FriendlyByteBuf, NeoForgePayload> STREAM_CODEC = new StreamCodec<>() {
         @Override
         public void encode(@NotNull FriendlyByteBuf buf, NeoForgePayload payload) {
-            ByteBufCodecs.BYTE_ARRAY.encode(buf, payload.inner.encode());
+            byte[] data = payload.inner.encode();
+            buf.writeVarInt(data.length);
+            buf.writeBytes(data);
         }
 
         @Override
         public @NotNull NeoForgePayload decode(@NotNull FriendlyByteBuf buf) {
-            byte[] data = ByteBufCodecs.BYTE_ARRAY.decode(buf);
-            return new NeoForgePayload(DataHotloadPayload.decode(data));
+            int length = buf.readVarInt();
+            if (length < 0 || length > DataHotloadPayload.MAX_ENCODED_BYTES) {
+                throw new DecoderException("Invalid DataHotload payload length: " + length);
+            }
+            byte[] data = new byte[length];
+            buf.readBytes(data);
+            try {
+                return new NeoForgePayload(DataHotloadPayload.decode(data));
+            } catch (IllegalArgumentException e) {
+                throw new DecoderException("Malformed DataHotload payload", e);
+            }
         }
     };
+
+    public NeoForgePayload {
+        Objects.requireNonNull(inner, "inner payload");
+    }
 
     @Override
     public CustomPacketPayload.@NotNull Type<? extends CustomPacketPayload> type() {

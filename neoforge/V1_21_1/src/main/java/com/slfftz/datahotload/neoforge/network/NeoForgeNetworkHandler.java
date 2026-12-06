@@ -1,12 +1,26 @@
 package com.slfftz.datahotload.neoforge.network;
 
+import com.mojang.logging.LogUtils;
 import com.slfftz.datahotload.core.common.network.DataHotloadPayload;
 import com.slfftz.datahotload.core.common.network.NetworkHandler;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import org.slf4j.Logger;
 
+/**
+ * NeoForge implementation of {@link NetworkHandler}.
+ * <p>
+ * The payload type, codec and client handler are registered in
+ * {@code DataHotloadNeoForge#registerPayloads}, so {@link #register()} is a no-op.
+ * <p>
+ * Delivery is best effort: a client that does not have the channel (vanilla client,
+ * or a mod-less client on a plugin channel) must not abort the broadcast for the
+ * remaining players, so each send is guarded individually.
+ */
 public class NeoForgeNetworkHandler implements NetworkHandler<ServerPlayer> {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     private final MinecraftServer server;
 
@@ -16,18 +30,23 @@ public class NeoForgeNetworkHandler implements NetworkHandler<ServerPlayer> {
 
     @Override
     public void sendToPlayer(ServerPlayer player, DataHotloadPayload payload) {
-        player.connection.send(
-                new ClientboundCustomPayloadPacket(new NeoForgePayload(payload))
-        );
+        if (player == null || payload == null) {
+            return;
+        }
+        try {
+            player.connection.send(new ClientboundCustomPayloadPacket(new NeoForgePayload(payload)));
+        } catch (RuntimeException e) {
+            LOGGER.warn("[DataHotload] Failed to send payload to {}: {}", player.getName().getString(), e.getMessage());
+        }
     }
 
     @Override
     public void sendToAllPlayers(DataHotloadPayload payload) {
-        ClientboundCustomPayloadPacket packet =
-                new ClientboundCustomPayloadPacket(new NeoForgePayload(payload));
-
+        if (payload == null || server == null) {
+            return;
+        }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            player.connection.send(packet);
+            sendToPlayer(player, payload);
         }
     }
 

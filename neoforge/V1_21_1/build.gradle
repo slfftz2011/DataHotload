@@ -11,8 +11,21 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
 }
 
+configurations {
+    // Resolved separately so the core classes can be embedded into the mod jar.
+    bundleCore {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
 dependencies {
     implementation project(':core')
+    // NeoForge runs on Mojang official mappings, so the core classes need no
+    // remapping: embedding them into the mod jar is enough to make them
+    // available at runtime.
+    bundleCore project(':core')
 }
 
 neoForge {
@@ -43,16 +56,31 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('processResources', ProcessResources).configure {
     def replaceProperties = [
-            modId             : mod_id,
-            version           : mod_version,
-            displayName       : mod_name,
-            description       : mod_description,
-            neoForgeVersion   : neoforge_version,
-            minecraftVersion  : neoforge_minecraft_version
+            modId            : mod_id,
+            version          : mod_version,
+            displayName      : mod_name,
+            description      : mod_description,
+            neoForgeVersion  : neoforge_version,
+            minecraftVersion : neoforge_minecraft_version
     ]
     inputs.properties replaceProperties
 
     filesMatching('META-INF/neoforge.mods.toml') {
         expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn configurations.bundleCore
+    from({ configurations.bundleCore.collect { it.isDirectory() ? it : zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+    }
+    manifest {
+        attributes(
+                'Implementation-Title': 'DataHotload NeoForge Adapter',
+                'Implementation-Version': project.version
+        )
     }
 }

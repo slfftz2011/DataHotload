@@ -3,10 +3,10 @@ package com.slfftz.datahotload.neoforge;
 import com.mojang.logging.LogUtils;
 import com.slfftz.datahotload.core.common.DataHotloadConstants;
 import com.slfftz.datahotload.core.server.ServerEntryPoint;
-import com.slfftz.datahotload.neoforge.server.NeoForgeDatapackReloader;
+import com.slfftz.datahotload.neoforge.client.NeoForgeClient;
 import com.slfftz.datahotload.neoforge.network.NeoForgeNetworkHandler;
 import com.slfftz.datahotload.neoforge.network.NeoForgePayload;
-import com.slfftz.datahotload.neoforge.client.NeoForgeClient;
+import com.slfftz.datahotload.neoforge.server.NeoForgeDatapackReloader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -16,7 +16,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -46,20 +46,21 @@ public class DataHotloadNeoForge {
 
         // Register lifecycle listeners on the NeoForge game event bus
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);
-        NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(this::onServerStopped);
 
         // Client-only initialization
         if (FMLEnvironment.dist == Dist.CLIENT) {
             initializeClient();
         }
 
-        LOGGER.info("[DataHotload] NeoForge mod constructed");
+        LOGGER.info("[DataHotload] NeoForge mod constructed (version {})", DataHotloadConstants.VERSION);
     }
 
     private void onServerStarting(ServerStartingEvent event) {
-        this.minecraftServer = event.getServer();
+        // An integrated server can be started more than once per JVM.
+        stopEntryPoint();
 
-        // Use the server-provided world path (works for dedicated and integrated)
+        this.minecraftServer = event.getServer();
         Path worldDir = minecraftServer.getWorldPath(LevelResource.ROOT);
 
         this.reloader = new NeoForgeDatapackReloader(minecraftServer);
@@ -68,7 +69,7 @@ public class DataHotloadNeoForge {
         serverEntryPoint = new ServerEntryPoint<>(worldDir, reloader, networkHandler);
         serverEntryPoint.start();
 
-        LOGGER.info("[DataHotload] NeoForge server entry point initialized for world: {}", worldDir);
+        LOGGER.info("[DataHotload] NeoForge server entry point started for world: {}", worldDir);
     }
 
     /**
@@ -84,7 +85,7 @@ public class DataHotloadNeoForge {
                 NeoForgePayload.STREAM_CODEC,
                 this::handleClientPayload
         );
-        LOGGER.info("[DataHotload] Registered NeoForge S2C payload");
+        LOGGER.info("[DataHotload] Registered NeoForge S2C payload on {}", DataHotloadConstants.CHANNEL_ID);
     }
 
     /**
@@ -92,18 +93,25 @@ public class DataHotloadNeoForge {
      * {@link NeoForgeClient} on the client (render) thread.
      */
     private void handleClientPayload(NeoForgePayload payload, IPayloadContext context) {
-        context.enqueueWork(() ->
-                NeoForgeClient.getInstance().onPayloadReceived(payload)
-        );
+        context.enqueueWork(() -> NeoForgeClient.getInstance().onPayloadReceived(payload));
     }
 
-    private void onServerStopping(ServerStoppingEvent event) {
-        if (serverEntryPoint != null) {
-            serverEntryPoint.stop();
-            serverEntryPoint = null;
-        }
+    private void onServerStopped(ServerStoppedEvent event) {
+        stopEntryPoint();
         minecraftServer = null;
         LOGGER.info("[DataHotload] NeoForge server entry point stopped");
+    }
+
+    private void stopEntryPoint() {
+        if (serverEntryPoint != null) {
+            try {
+                serverEntryPoint.stop();
+            } catch (RuntimeException e) {
+                LOGGER.warn("[DataHotload] Error while stopping the watcher: {}", e.getMessage());
+            } finally {
+                serverEntryPoint = null;
+            }
+        }
     }
 
     private void initializeClient() {

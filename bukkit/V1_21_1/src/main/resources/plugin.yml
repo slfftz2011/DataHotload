@@ -1,14 +1,16 @@
 name: DataHotload
-version: 1.0.0
+version: '${version}'
 main: com.slfftz.datahotload.bukkit.DataHotloadBukkit
 api-version: '1.21'
-author: slfftz
+authors: [slfftz]
 description: Automatic datapack reload with error reporting
 commands:
   datahotload:
     description: DataHotload management commands
-    usage: /datahotload reload
+    usage: /datahotload reload|status
     aliases: [dhl]
     permission: datahotload.admin
-channels:
-  - slfftz:datahotload
+permissions:
+  datahotload.admin:
+    description: Allows use of the /datahotload command
+    default: op

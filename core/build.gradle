@@ -2,13 +2,32 @@ plugins {
     id 'java-library'
 }
 
+base {
+    archivesName = "datahotload-core"
+}
+
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
     withSourcesJar()
 }
 
 dependencies {
-    // Core has no loader dependencies - pure Java
-    // SLF4J API only at compile time; the runtime implementation is provided by the loader (Log4j bridge)
+    // Core has no loader dependencies - pure Java.
+    // SLF4J API only at compile time; the runtime implementation is provided by the
+    // loader (Log4j bridge on Fabric/NeoForge, Paper's bundled slf4j on Bukkit).
     compileOnly 'org.slf4j:slf4j-api:2.0.9'
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.slf4j:slf4j-api:2.0.9'
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes(
+                'Implementation-Title': 'DataHotload Core',
+                'Implementation-Version': project.version
+        )
+    }
 }

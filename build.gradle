@@ -3,8 +3,8 @@ plugins {
 }
 
 allprojects {
-    group = 'com.slfftz'
-    version = '1.0.0-snapshot'
+    group = mod_group
+    version = mod_version
 
     repositories {
         mavenCentral()
@@ -23,7 +23,10 @@ subprojects {
         options.release = 21
     }
 
-    tasks.withType(Jar).configureEach {
-        archiveBaseName = "${project.parent.name}-${project.name}"
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+        }
     }
 }

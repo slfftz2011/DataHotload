@@ -1,7 +1,10 @@
 package com.slfftz.datahotload.core.common.network;
 
+import com.slfftz.datahotload.core.common.DataHotloadConstants;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -17,8 +20,23 @@ import java.util.List;
  *   int  stackTraceLineCount
  *   String[] stackTraceLines
  * </pre>
+ * Decoding is defensive: the data arrives over the network, so every length and
+ * enum ordinal is validated before use and oversized fields are rejected instead
+ * of being allocated.
  */
 public class DataHotloadPayload {
+
+    /** Largest accepted UTF-8 byte length of a single string field. */
+    public static final int MAX_STRING_BYTES = 16 * 1024;
+
+    /** Largest accepted number of stack trace lines. */
+    public static final int MAX_STACK_TRACE_LINES = 512;
+
+    /** Largest accepted encoded payload size. */
+    public static final int MAX_ENCODED_BYTES = 1024 * 1024;
+
+    /** Fixed-size header: version (4) + timestamp (8) + severity (4) + 3 length prefixes (12). */
+    private static final int MIN_ENCODED_BYTES = 28;
 
     public enum Severity {
         INFO, WARNING, ERROR, FATAL
@@ -32,33 +50,46 @@ public class DataHotloadPayload {
     private final List<String> stackTrace;
 
     public DataHotloadPayload(Severity severity, String datapackName, String errorMessage, List<String> stackTrace) {
-        this.protocolVersion = 1;
-        this.timestamp = System.currentTimeMillis();
-        this.severity = severity;
-        this.datapackName = datapackName != null ? datapackName : "unknown";
-        this.errorMessage = errorMessage != null ? errorMessage : "";
-        this.stackTrace = stackTrace != null ? new ArrayList<>(stackTrace) : new ArrayList<>();
+        this(DataHotloadConstants.PROTOCOL_VERSION, System.currentTimeMillis(), severity,
+                datapackName, errorMessage, stackTrace);
     }
 
     public DataHotloadPayload(int protocolVersion, long timestamp, Severity severity,
                               String datapackName, String errorMessage, List<String> stackTrace) {
         this.protocolVersion = protocolVersion;
         this.timestamp = timestamp;
-        this.severity = severity;
-        this.datapackName = datapackName;
-        this.errorMessage = errorMessage;
+        this.severity = severity != null ? severity : Severity.ERROR;
+        this.datapackName = datapackName != null ? datapackName : "unknown";
+        this.errorMessage = errorMessage != null ? errorMessage : "";
         this.stackTrace = stackTrace != null ? new ArrayList<>(stackTrace) : new ArrayList<>();
     }
 
     // ---- Factory helpers ----
 
     public static DataHotloadPayload fromException(String datapackName, Throwable throwable) {
+        return fromException(datapackName, throwable, Severity.ERROR);
+    }
+
+    public static DataHotloadPayload fromException(String datapackName, Throwable throwable, Severity severity) {
         List<String> trace = new ArrayList<>();
-        for (StackTraceElement el : throwable.getStackTrace()) {
-            trace.add(el.toString());
+        Throwable current = throwable;
+        int guard = 0;
+        while (current != null && guard++ < 8) {
+            if (current != throwable) {
+                trace.add("Caused by: " + current);
+            }
+            for (StackTraceElement el : current.getStackTrace()) {
+                trace.add(el.toString());
+            }
+            current = current.getCause();
         }
-        String message = throwable.getMessage() != null ? throwable.getMessage() : throwable.getClass().getSimpleName();
-        return new DataHotloadPayload(Severity.ERROR, datapackName, message, trace);
+        String message;
+        if (throwable == null) {
+            message = "Unknown error";
+        } else {
+            message = throwable.getMessage() != null ? throwable.getMessage() : throwable.getClass().getSimpleName();
+        }
+        return new DataHotloadPayload(severity, datapackName, message, trace);
     }
 
     // ---- Serialization ----
@@ -67,31 +98,25 @@ public class DataHotloadPayload {
         List<byte[]> parts = new ArrayList<>();
         int total = 0;
 
-        // protocolVersion (int)
         byte[] pv = intToBytes(protocolVersion);
         parts.add(pv); total += pv.length;
 
-        // timestamp (long)
         byte[] ts = longToBytes(timestamp);
         parts.add(ts); total += ts.length;
 
-        // severity (int)
         byte[] sv = intToBytes(severity.ordinal());
         parts.add(sv); total += sv.length;
 
-        // datapackName
         byte[] dn = encodeString(datapackName);
         parts.add(dn); total += dn.length;
 
-        // errorMessage
         byte[] em = encodeString(errorMessage);
         parts.add(em); total += em.length;
 
-        // stackTrace count + lines
         byte[] sc = intToBytes(stackTrace.size());
         parts.add(sc); total += sc.length;
         for (String line : stackTrace) {
-            byte[] ln = encodeString(line);
+            byte[] ln = encodeString(line != null ? line : "");
             parts.add(ln); total += ln.length;
         }
 
@@ -104,21 +129,38 @@ public class DataHotloadPayload {
         return result;
     }
 
+    /**
+     * Decodes a payload produced by {@link #encode()}.
+     *
+     * @throws IllegalArgumentException if the buffer is truncated or contains invalid values
+     */
     public static DataHotloadPayload decode(byte[] data) {
-        int offset = 0;
+        if (data == null) {
+            throw new IllegalArgumentException("payload data is null");
+        }
+        if (data.length > MAX_ENCODED_BYTES) {
+            throw new IllegalArgumentException("payload too large: " + data.length + " bytes");
+        }
+        if (data.length < MIN_ENCODED_BYTES) {
+            throw new IllegalArgumentException("payload truncated: " + data.length + " bytes");
+        }
 
-        int protocolVersion = bytesToInt(data, offset); offset += 4;
-        long timestamp = bytesToLong(data, offset); offset += 8;
-        int severityOrdinal = bytesToInt(data, offset); offset += 4;
-        Severity severity = Severity.values()[severityOrdinal];
-        String datapackName = decodeString(data, offset); offset += 4 + datapackName.getBytes(StandardCharsets.UTF_8).length;
-        String errorMessage = decodeString(data, offset); offset += 4 + errorMessage.getBytes(StandardCharsets.UTF_8).length;
-        int traceCount = bytesToInt(data, offset); offset += 4;
+        Cursor cursor = new Cursor(data);
+        int protocolVersion = cursor.readInt();
+        long timestamp = cursor.readLong();
+        int severityOrdinal = cursor.readInt();
+        Severity severity = severityOrdinal >= 0 && severityOrdinal < Severity.values().length
+                ? Severity.values()[severityOrdinal]
+                : Severity.ERROR;
+        String datapackName = cursor.readString();
+        String errorMessage = cursor.readString();
+        int traceCount = cursor.readInt();
+        if (traceCount < 0 || traceCount > MAX_STACK_TRACE_LINES) {
+            throw new IllegalArgumentException("invalid stack trace line count: " + traceCount);
+        }
         List<String> stackTrace = new ArrayList<>(traceCount);
         for (int i = 0; i < traceCount; i++) {
-            String line = decodeString(data, offset);
-            offset += 4 + line.getBytes(StandardCharsets.UTF_8).length;
-            stackTrace.add(line);
+            stackTrace.add(cursor.readString());
         }
 
         return new DataHotloadPayload(protocolVersion, timestamp, severity, datapackName, errorMessage, stackTrace);
@@ -143,32 +185,59 @@ public class DataHotloadPayload {
                 '}';
     }
 
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof DataHotloadPayload other)) {
+            return false;
+        }
+        return protocolVersion == other.protocolVersion
+                && timestamp == other.timestamp
+                && severity == other.severity
+                && datapackName.equals(other.datapackName)
+                && errorMessage.equals(other.errorMessage)
+                && stackTrace.equals(other.stackTrace);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = protocolVersion;
+        result = 31 * result + Long.hashCode(timestamp);
+        result = 31 * result + severity.hashCode();
+        result = 31 * result + datapackName.hashCode();
+        result = 31 * result + errorMessage.hashCode();
+        result = 31 * result + stackTrace.hashCode();
+        return result;
+    }
+
     // ---- Utility ----
 
     private static byte[] encodeString(String s) {
         byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_STRING_BYTES) {
+            bytes = truncateUtf8(bytes, MAX_STRING_BYTES);
+        }
         byte[] result = new byte[4 + bytes.length];
         System.arraycopy(intToBytes(bytes.length), 0, result, 0, 4);
         System.arraycopy(bytes, 0, result, 4, bytes.length);
         return result;
     }
 
-    private static String decodeString(byte[] data, int offset) {
-        int len = bytesToInt(data, offset);
-        return new String(data, offset + 4, len, StandardCharsets.UTF_8);
+    /** Cuts at a UTF-8 character boundary so the trailing sequence is not corrupted. */
+    private static byte[] truncateUtf8(byte[] bytes, int limit) {
+        int end = limit;
+        while (end > 0 && (bytes[end] & 0xC0) == 0x80) {
+            end--;
+        }
+        return Arrays.copyOf(bytes, end);
     }
 
     private static byte[] intToBytes(int v) {
         return new byte[] {
                 (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v
         };
-    }
-
-    private static int bytesToInt(byte[] data, int offset) {
-        return ((data[offset] & 0xFF) << 24) |
-               ((data[offset + 1] & 0xFF) << 16) |
-               ((data[offset + 2] & 0xFF) << 8) |
-               (data[offset + 3] & 0xFF);
     }
 
     private static byte[] longToBytes(long v) {
@@ -180,11 +249,52 @@ public class DataHotloadPayload {
         return result;
     }
 
-    private static long bytesToLong(byte[] data, int offset) {
-        long result = 0;
-        for (int i = 0; i < 8; i++) {
-            result = (result << 8) | (data[offset + i] & 0xFF);
+    /** Bounds-checked reader; the offset advances by exactly the number of bytes consumed. */
+    private static final class Cursor {
+        private final byte[] data;
+        private int offset;
+
+        Cursor(byte[] data) {
+            this.data = data;
         }
-        return result;
+
+        int readInt() {
+            require(4);
+            int value = ((data[offset] & 0xFF) << 24)
+                    | ((data[offset + 1] & 0xFF) << 16)
+                    | ((data[offset + 2] & 0xFF) << 8)
+                    | (data[offset + 3] & 0xFF);
+            offset += 4;
+            return value;
+        }
+
+        long readLong() {
+            require(8);
+            long value = 0;
+            for (int i = 0; i < 8; i++) {
+                value = (value << 8) | (data[offset + i] & 0xFF);
+            }
+            offset += 8;
+            return value;
+        }
+
+        String readString() {
+            int length = readInt();
+            if (length < 0 || length > MAX_STRING_BYTES) {
+                throw new IllegalArgumentException("invalid string length: " + length);
+            }
+            require(length);
+            String value = new String(data, offset, length, StandardCharsets.UTF_8);
+            offset += length;
+            return value;
+        }
+
+        private void require(int count) {
+            if (offset + count > data.length) {
+                throw new IllegalArgumentException(
+                        "payload truncated: need " + count + " bytes at offset " + offset
+                                + " but only " + (data.length - offset) + " remain");
+            }
+        }
     }
 }

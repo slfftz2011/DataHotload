@@ -1,25 +1,37 @@
 package com.slfftz.datahotload.core.client;
 
-import com.slfftz.datahotload.core.common.network.DataHotloadPayload;
-import com.slfftz.datahotload.core.common.api.GuiRenderer;
 import com.slfftz.datahotload.core.common.api.ErrorAnalyzer;
+import com.slfftz.datahotload.core.common.api.GuiRenderer;
+import com.slfftz.datahotload.core.common.network.DataHotloadPayload;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
 /**
  * Client-side lifecycle manager.
  * <p>
- * Handles received payloads and delegates to the (currently TODO) GUI renderer
- * and error analyzer. Loader-specific client initializers create an instance
- * and call {@link #onPayloadReceived(DataHotloadPayload)} when a packet arrives.
+ * Handles received payloads, runs the {@link ErrorAnalyzer} and hands the result
+ * to the (currently logging-only) {@link GuiRenderer}. Loader-specific client
+ * initializers create an instance and call
+ * {@link #onPayloadReceived(DataHotloadPayload)} when a packet arrives.
  */
 public class ClientEntryPoint {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ClientEntryPoint.class);
 
+    /** Upper bound for the client-side history used by future GUI screens. */
+    public static final int MAX_HISTORY = 50;
+
     private final GuiRenderer<?> guiRenderer;
     private final ErrorAnalyzer errorAnalyzer;
+
+    private final Object historyLock = new Object();
+    private final Deque<DataHotloadPayload> history = new ArrayDeque<>();
 
     public ClientEntryPoint(GuiRenderer<?> guiRenderer, ErrorAnalyzer errorAnalyzer) {
         this.guiRenderer = guiRenderer;
@@ -30,15 +42,47 @@ public class ClientEntryPoint {
      * Called when a DataHotload payload is received from the server.
      */
     public void onPayloadReceived(DataHotloadPayload payload) {
-        // TODO: Implement full GUI rendering
-        // For now, log the received error
-        LOGGER.info("[DataHotload] Received datapack error from server:");
-        LOGGER.info("  Datapack: " + payload.getDatapackName());
-        LOGGER.info("  Severity: " + payload.getSeverity());
-        LOGGER.info("  Message:  " + payload.getErrorMessage());
+        if (payload == null) {
+            LOGGER.warn("[DataHotload] Received null payload, ignoring");
+            return;
+        }
+
+        ErrorAnalyzer.AnalysisResult analysis = null;
+        try {
+            analysis = errorAnalyzer.analyze(payload);
+        } catch (RuntimeException e) {
+            LOGGER.warn("[DataHotload] Error analyzer failed: {}", e.getMessage());
+        }
+
+        synchronized (historyLock) {
+            history.addLast(payload);
+            while (history.size() > MAX_HISTORY) {
+                history.removeFirst();
+            }
+        }
+
+        LOGGER.info("[DataHotload] Received datapack error from server: datapack={}, severity={}, message={}",
+                payload.getDatapackName(), payload.getSeverity(), payload.getErrorMessage());
+        if (analysis != null && analysis.translatedMessage() != null
+                && !analysis.translatedMessage().equals(payload.getErrorMessage())) {
+            LOGGER.info("[DataHotload] Analysis: {}", analysis.translatedMessage());
+        }
 
         if (guiRenderer != null) {
-            guiRenderer.onPayloadReceived(payload);
+            try {
+                guiRenderer.onPayloadReceived(payload);
+            } catch (RuntimeException e) {
+                LOGGER.warn("[DataHotload] GUI renderer failed: {}", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * @return the received payloads, oldest first
+     */
+    public List<DataHotloadPayload> getHistory() {
+        synchronized (historyLock) {
+            return new ArrayList<>(history);
         }
     }
 

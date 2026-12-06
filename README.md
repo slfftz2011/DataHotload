@@ -42,7 +42,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed design.
 
 ## Building
 
-Each loader module can be built independently:
+Requires JDK 21. Each loader module can be built independently; the `core` classes are
+embedded into every loader artifact (nested jar for Fabric, jar content for NeoForge and
+Bukkit), so no external shading plugin is required.
 
 ```bash
 # Build all
@@ -52,7 +54,23 @@ Each loader module can be built independently:
 ./gradlew :fabric:V1_21_1:build
 ./gradlew :neoforge:V1_21_1:build
 ./gradlew :bukkit:V1_21_1:build
+
+# Run the core unit tests only
+./gradlew :core:test
 ```
+
+The version is defined once in `gradle.properties` (`mod_version`) and expanded into
+`fabric.mod.json`, `plugin.yml` and `neoforge.mods.toml` during `processResources`.
+
+## Reload Behaviour
+
+- The watcher reacts to `.zip` files, datapack folders and files inside an unpacked pack.
+  Editor artefacts (`*.tmp`, `*~`, `*.swp`, dotfiles) are ignored.
+- A burst of file operations is debounced into a single reload.
+- The pack repository is rescanned **before** the enabled pack list is read, so a datapack
+  that was just dropped into `world/datapacks` is actually active after the reload.
+- Bukkit has no datapack reload API, so the plugin mirrors the vanilla `/reload` path through
+  NMS reflection; this relies on Mojang official mappings (Paper 1.20.5+).
 
 ## Network Channel
 

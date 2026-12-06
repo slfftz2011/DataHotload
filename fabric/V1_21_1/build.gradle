@@ -23,8 +23,12 @@ dependencies {
     // Fabric API
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 
-    // Core module (loader-agnostic business logic)
+    // Core module (loader-agnostic business logic).
+    // `implementation` puts it on the compile classpath, `include` nests it into
+    // the mod jar so the classes are present at runtime (Fabric has no global
+    // library classpath for mods).
     implementation project(':core')
+    include project(':core')
 }
 
 java {
@@ -39,14 +43,16 @@ tasks.withType(JavaCompile).configureEach {
 // Expand placeholders in fabric.mod.json during processResources
 tasks.named('processResources', ProcessResources).configure {
     var replaceProperties = [
-            mod_id         : mod_id,
-            mod_name       : mod_name,
-            mod_description: mod_description,
-            mod_version    : mod_version
+            mod_id            : mod_id,
+            mod_name          : mod_name,
+            mod_description   : mod_description,
+            mod_version       : mod_version,
+            minecraft_version : fabric_minecraft_version,
+            loader_version    : fabric_loader_version
     ]
     inputs.properties replaceProperties
 
     filesMatching(['fabric.mod.json']) {
-        expand replaceProperties + [project: project]
+        expand replaceProperties
     }
 }
