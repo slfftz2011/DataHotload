@@ -115,7 +115,14 @@ jobs:
             | --- | --- | --- |
             | Fabric | 1.21.1 | `datahotload-fabric-1.21.1-*.jar` |
             | NeoForge | 1.21.1 | `datahotload-neoforge-1.21.1-*.jar` |
-            | Bukkit / Paper | 1.21.1 | `datahotload-bukkit-1.21-*.jar` |
+            | Bukkit / Paper | 1.18.1 | `datahotload-bukkit-1.18.1.jar` |
+            | Bukkit / Paper | 1.19.4 | `datahotload-bukkit-1.19.4.jar` |
+            | Bukkit / Paper | 1.20.1 | `datahotload-bukkit-1.20.1.jar` |
+            | Bukkit / Paper | 1.20.6 | `datahotload-bukkit-1.20.6.jar` |
+            | Bukkit / Paper | 1.21.1 | `datahotload-bukkit-1.21.1.jar` |
+            | Bukkit / Paper | 1.21.8 | `datahotload-bukkit-1.21.8.jar` |
+            | Bukkit / Paper | 1.21.10 | `datahotload-bukkit-1.21.10.jar` |
+            | Bukkit / Paper | 1.21.11 | `datahotload-bukkit-1.21.11.jar` |
             | Fabric | 1.18.1 | `datahotload-fabric-1.18.1.jar` |
             | Forge | 1.18.1 | `datahotload-forge-1.18.1-*.jar` |
             | Fabric | 1.19.4 | `datahotload-fabric-1.19.4.jar` |
@@ -144,4 +151,4 @@ jobs:
 
             ### Known Limitations
             - The client-side error GUI is not implemented yet; received errors are written to the client log and kept in the client history
-            - Bukkit/Paper reload mirrors the vanilla `/reload` path through NMS reflection and requires Mojang official mappings (Paper 1.20.5+)
+            - Bukkit/Paper reload mirrors the vanilla `/reload` path through Paper's datapack API and NMS reflection; Paper is required

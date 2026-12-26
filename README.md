@@ -17,7 +17,7 @@ A Minecraft multi-loader mod/plugin that automatically detects datapack changes 
 | Fabric | 1.18.1, 1.19.4, 1.20.1, 1.20.6, 1.21.1, 1.21.8, 1.21.10, 1.21.11 | `datahotload-fabric-<mc>.jar` |
 | Forge | 1.18.1, 1.19.4, 1.20.1, 1.20.6, 1.21.1 | `datahotload-forge-<mc>-<version>.jar` |
 | NeoForge | 1.21.1, 1.21.8, 1.21.10, 1.21.11 | `datahotload-neoforge-<mc>-<version>.jar` |
-| Bukkit/Paper | 1.21.1 | `datahotload-bukkit-1.21-<version>.jar` |
+| Bukkit/Paper | 1.18.1, 1.19.4, 1.20.1, 1.20.6, 1.21.1, 1.21.8, 1.21.10, 1.21.11 | `datahotload-bukkit-<mc>.jar` |
 
 Every release publishes one jar per row; the matching jar is chosen by Minecraft version and loader.
 
@@ -35,13 +35,14 @@ DataHotload/
 ├── fabric/                  # Fabric adapters: V1_18_1, V1_19_4, V1_20_1, V1_20_6, V1_21_1, V1_21_8, V1_21_10, V1_21_11
 ├── forge/                   # Forge adapters: V1_18_1, V1_19_4, V1_20_1, V1_20_6, V1_21_1
 ├── neoforge/                # NeoForge adapters: V1_21_1 (root project), V1_21_8, V1_21_10, V1_21_11
-├── bukkit/                  # Bukkit/Paper adapter: V1_21_1
+├── bukkit/                  # Bukkit/Paper adapters: V1_18_1, V1_19_4, V1_20_1, V1_20_6, V1_21_1, V1_21_8, V1_21_10, V1_21_11
 └── .github/                 # CI matrix (build-matrix.json) and workflows
 ```
 
-The root Gradle project builds `core` and the 1.21.1 adapters. Every other version/loader
-combination is a standalone Gradle project with its own `settings.gradle`, `gradle.properties`
-and wrapper; it compiles the shared `core` sources directly into its jar. `.github/build-matrix.json`
+The root Gradle project builds `core` and the 1.21.1 Fabric/NeoForge adapters. Every other
+version/loader combination, including all Bukkit/Paper adapters, is a standalone Gradle project
+with its own `settings.gradle`, `gradle.properties` and wrapper; it compiles the shared `core`
+sources directly into its jar. `.github/build-matrix.json`
 is the single source of truth for CI and release builds.
 
 ## Architecture
@@ -56,7 +57,7 @@ JDK 17 and run on JDK 17/21. Forge 1.20.1+ and Fabric 1.21.8+ use JDK 25 as the 
 release; CI installs it via the `extraJava` field of each matrix entry.
 
 ```bash
-# Build all root project modules (core + 1.21.1 Fabric/NeoForge/Bukkit)
+# Build all root project modules (core + 1.21.1 Fabric/NeoForge)
 ./gradlew build
 
 # Run the core unit tests only
@@ -66,6 +67,8 @@ release; CI installs it via the `extraJava` field of each matrix entry.
 cd fabric/V1_20_1 && ./gradlew build
 cd forge/V1_21_1 && ./gradlew build
 cd neoforge/V1_21_8 && ./gradlew build
+cd bukkit/V1_18_1 && ./gradlew build
+cd bukkit/V1_21_11 && ./gradlew build
 ```
 
 The version is defined once per module in `gradle.properties` (`mod_version`) and expanded into
@@ -79,7 +82,8 @@ The version is defined once per module in `gradle.properties` (`mod_version`) an
 - The pack repository is rescanned **before** the enabled pack list is read, so a datapack
   that was just dropped into `world/datapacks` is actually active after the reload.
 - Bukkit has no datapack reload API, so the plugin mirrors the vanilla `/reload` path through
-  NMS reflection; this relies on Mojang official mappings (Paper 1.20.5+).
+  Paper's datapack API and NMS reflection. It works on Paper 1.18.1+ across both Spigot-mapped
+  and Mojang-mapped server builds; Spigot servers without Paper's datapack API are not supported.
 
 ## Network Channel
 

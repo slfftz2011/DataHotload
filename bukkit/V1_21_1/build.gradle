@@ -3,36 +3,27 @@ plugins {
 }
 
 base {
-    archivesName = "datahotload-bukkit-1.21"
+    archivesName = "datahotload-bukkit-${minecraft_version}"
 }
 
 repositories {
-    // PaperMC repository (paper-api)
     maven { url = 'https://repo.papermc.io/repository/maven-public/' }
-    // SpigotMC repository (spigot-api, alternative reference)
     maven { url = 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/' }
+    maven { url = 'https://maven.aliyun.com/repository/public' }
     mavenCentral()
 }
 
-configurations {
-    // Resolved separately so the core classes can be embedded into the plugin jar.
-    bundleCore {
-        canBeConsumed = false
-        canBeResolved = true
-        transitive = false
-    }
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${minecraft_version}-R0.1-SNAPSHOT"
+    compileOnly 'org.slf4j:slf4j-api:2.0.9'
 }
 
-dependencies {
-    // Paper API (1.21.1) - compileOnly, provided by the server at runtime.
-    // Paper API is a superset of the Bukkit/Spigot API.
-    compileOnly 'io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT'
-
-    // Core module - compiled against and embedded into the final plugin jar.
-    // Bukkit has no nested-jar support like Fabric/NeoForge, so the core classes
-    // must live inside the plugin jar itself.
-    implementation project(':core')
-    bundleCore project(':core')
+sourceSets {
+    main {
+        java {
+            srcDir '../../core/src/main/java'
+        }
+    }
 }
 
 java {
@@ -46,7 +37,7 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('processResources', ProcessResources).configure {
     def replaceProperties = [
-            version: project.version
+            version: mod_version
     ]
     inputs.properties replaceProperties
 
@@ -55,19 +46,11 @@ tasks.named('processResources', ProcessResources).configure {
     }
 }
 
-// Single deployable artifact: plugin classes + core classes, no shadow plugin
-// (shadow 8.1.1 produced a jar with the same name as the plain jar).
 tasks.named('jar', Jar).configure {
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    dependsOn configurations.bundleCore
-    from({ configurations.bundleCore.collect { it.isDirectory() ? it : zipTree(it) } }) {
-        exclude 'META-INF/MANIFEST.MF'
-        exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
-    }
     manifest {
         attributes(
                 'Implementation-Title': 'DataHotload Bukkit Adapter',
-                'Implementation-Version': project.version
+                'Implementation-Version': mod_version
         )
     }
 }

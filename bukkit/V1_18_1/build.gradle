@@ -1,0 +1,56 @@
+plugins {
+    id 'java'
+}
+
+base {
+    archivesName = "datahotload-bukkit-${minecraft_version}"
+}
+
+repositories {
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven { url = 'https://hub.spigotmc.org/nexus/content/repositories/snapshots/' }
+    maven { url = 'https://maven.aliyun.com/repository/public' }
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${minecraft_version}-R0.1-SNAPSHOT"
+    compileOnly 'org.slf4j:slf4j-api:2.0.9'
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir '../../core/src/main/java'
+        }
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def replaceProperties = [
+            version: mod_version
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['plugin.yml']) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes(
+                'Implementation-Title': 'DataHotload Bukkit Adapter',
+                'Implementation-Version': mod_version
+        )
+    }
+}

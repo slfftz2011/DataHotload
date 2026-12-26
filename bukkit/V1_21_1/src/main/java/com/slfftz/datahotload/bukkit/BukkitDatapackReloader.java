@@ -3,48 +3,29 @@ package com.slfftz.datahotload.bukkit;
 import com.slfftz.datahotload.core.server.DatapackReloader;
 import com.slfftz.datahotload.core.server.ReloadResult;
 
+import io.papermc.paper.datapack.Datapack;
+import io.papermc.paper.datapack.DatapackManager;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/**
- * Bukkit/Paper implementation of {@link DatapackReloader}.
- * <p>
- * Neither Bukkit nor Paper exposes an API to reload datapacks:
- * {@code Bukkit#reloadData()} only re-reads the whitelist/ops/bans and
- * {@code io.papermc.paper.datapack.DatapackManager} is read-only, so the same
- * path as the vanilla {@code /reload} command is used through NMS reflection:
- * <ol>
- *   <li>{@code MinecraftServer#getPackRepository()} - the pack repository</li>
- *   <li>{@code PackRepository#reload()} - rescan {@code world/datapacks}</li>
- *   <li>{@code PackRepository#getSelectedIds()} - selection after the rescan,
- *       which is what makes a newly dropped datapack take effect</li>
- *   <li>{@code MinecraftServer#reloadResources(Collection)} - the actual reload</li>
- * </ol>
- * The reflected names are Mojang official ones, which is what Paper 1.20.5+ and
- * NeoForge use at runtime; on a server that still runs Spigot mappings the lookup
- * fails and a descriptive error is returned instead of silently doing nothing.
- * <p>
- * All of this must run on the main server thread. {@link #reload()} therefore runs
- * inline when it is already on that thread - blocking on a task that itself needs
- * the main thread would deadlock - and only waits when called from another thread.
- */
 public class BukkitDatapackReloader implements DatapackReloader {
 
     private static final long RELOAD_TIMEOUT_SECONDS = 60;
 
     private final JavaPlugin plugin;
 
-    /** Name of the datapack that most recently changed. */
     private volatile String lastChangedDatapackName = "unknown";
 
-    /** Result of the most recent synchronous reload, readable from a waiting thread. */
     private volatile ReloadResult lastResult;
 
     public BukkitDatapackReloader(JavaPlugin plugin) {
@@ -64,7 +45,6 @@ public class BukkitDatapackReloader implements DatapackReloader {
         } catch (TimeoutException e) {
             return ReloadResult.failure(lastChangedDatapackName, e, RELOAD_TIMEOUT_SECONDS * 1000);
         } catch (Exception e) {
-            // The real failure is recorded by doReload() on the main thread.
             plugin.getLogger().fine("[DataHotload] Async reload finished with " + e.getMessage());
         }
         ReloadResult result = lastResult;
@@ -98,9 +78,6 @@ public class BukkitDatapackReloader implements DatapackReloader {
         return future;
     }
 
-    /**
-     * Runs the reload on the calling thread (must be the main server thread).
-     */
     private ReloadResult doReload() {
         long start = System.currentTimeMillis();
         String name = lastChangedDatapackName;
@@ -121,24 +98,183 @@ public class BukkitDatapackReloader implements DatapackReloader {
         Object craftServer = Bukkit.getServer();
         Object minecraftServer = craftServer.getClass().getMethod("getServer").invoke(craftServer);
 
-        Object packRepository = minecraftServer.getClass().getMethod("getPackRepository").invoke(minecraftServer);
+        Object packRepository = findPackRepository(minecraftServer);
+        reloadPackRepository(packRepository);
+        Collection<String> enabledIds = getSelectedPackIds(packRepository);
 
-        // Rescan world/datapacks first; reload() rebuilds the selection and thereby
-        // picks up newly added packs and drops removed ones.
-        Method repositoryReload = packRepository.getClass().getMethod("reload");
-        repositoryReload.invoke(packRepository);
+        invokeReloadResources(minecraftServer, enabledIds);
+    }
 
-        Object enabled = packRepository.getClass().getMethod("getSelectedIds").invoke(packRepository);
-        if (!(enabled instanceof Collection<?> enabledIds)) {
-            throw new IllegalStateException("Unexpected type for PackRepository#getSelectedIds: "
-                    + (enabled == null ? "null" : enabled.getClass().getName()));
+    private Object findPackRepository(Object minecraftServer) throws Exception {
+        for (String name : new String[]{"getPackRepository", "getResourcePackRepository"}) {
+            try {
+                Method method = minecraftServer.getClass().getMethod(name);
+                if (method.getParameterCount() == 0) {
+                    Object value = method.invoke(minecraftServer);
+                    if (value != null) {
+                        return value;
+                    }
+                }
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        for (Class<?> type = minecraftServer.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (method.getParameterCount() == 0 && isPackRepositoryType(method.getReturnType())) {
+                    method.setAccessible(true);
+                    Object value = method.invoke(minecraftServer);
+                    if (value != null) {
+                        return value;
+                    }
+                }
+            }
+            for (Field field : type.getDeclaredFields()) {
+                if (isPackRepositoryType(field.getType())) {
+                    field.setAccessible(true);
+                    Object value = field.get(minecraftServer);
+                    if (value != null) {
+                        return value;
+                    }
+                }
+            }
+        }
+        throw new IllegalStateException("Could not locate PackRepository on " + minecraftServer.getClass().getName());
+    }
+
+    private static boolean isPackRepositoryType(Class<?> type) {
+        if (type == null) {
+            return false;
+        }
+        String name = type.getSimpleName();
+        return name.equals("PackRepository") || name.equals("ResourcePackRepository");
+    }
+
+    private void reloadPackRepository(Object repository) throws Exception {
+        try {
+            Method reload = repository.getClass().getMethod("reload");
+            if (reload.getParameterCount() == 0) {
+                reload.invoke(repository);
+                return;
+            }
+        } catch (NoSuchMethodException ignored) {
+        }
+        for (Class<?> type = repository.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (method.getParameterCount() != 0 || method.getReturnType() != void.class) {
+                    continue;
+                }
+                String name = method.getName();
+                if (name.equals("close") || name.equals("wait") || name.equals("notify")
+                        || name.equals("notifyAll") || name.equals("finalize")) {
+                    continue;
+                }
+                method.setAccessible(true);
+                method.invoke(repository);
+                return;
+            }
+        }
+        throw new IllegalStateException("Could not locate reload method on " + repository.getClass().getName());
+    }
+
+    private Collection<String> getSelectedPackIds(Object repository) throws Exception {
+        for (Class<?> type = repository.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            try {
+                Method selected = type.getMethod("getSelectedIds");
+                if (Collection.class.isAssignableFrom(selected.getReturnType())) {
+                    Object value = selected.invoke(repository);
+                    if (value instanceof Collection<?> collection) {
+                        return toStringCollection(collection);
+                    }
+                }
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        try {
+            DatapackManager manager = Bukkit.getServer().getDatapackManager();
+            List<String> ids = new ArrayList<>();
+            for (Datapack pack : manager.getEnabledPacks()) {
+                ids.add(pack.getName());
+            }
+            if (!ids.isEmpty()) {
+                return ids;
+            }
+        } catch (Throwable ignored) {
+        }
+        throw new IllegalStateException("Could not determine enabled datapacks for " + repository.getClass().getName());
+    }
+
+    private static Collection<String> toStringCollection(Collection<?> collection) {
+        List<String> result = new ArrayList<>(collection.size());
+        for (Object item : collection) {
+            result.add(String.valueOf(item));
+        }
+        return result;
+    }
+
+    private void invokeReloadResources(Object minecraftServer, Collection<String> enabledIds) throws Exception {
+        Method oneArg = null;
+        Method twoArg = null;
+        for (Class<?> type = minecraftServer.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (!method.getName().equals("reloadResources")) {
+                    continue;
+                }
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length >= 1 && Collection.class.isAssignableFrom(params[0])) {
+                    if (params.length == 1) {
+                        oneArg = method;
+                    } else if (params.length == 2) {
+                        twoArg = method;
+                    }
+                }
+            }
+        }
+        if (oneArg == null && twoArg == null) {
+            for (Class<?> type = minecraftServer.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+                for (Method method : type.getDeclaredMethods()) {
+                    Class<?>[] params = method.getParameterTypes();
+                    if (params.length == 1 && Collection.class.isAssignableFrom(params[0])
+                            && CompletableFuture.class.isAssignableFrom(method.getReturnType())) {
+                        oneArg = method;
+                        break;
+                    }
+                }
+                if (oneArg != null) {
+                    break;
+                }
+            }
         }
 
-        Method reloadResources = minecraftServer.getClass().getMethod("reloadResources", Collection.class);
-        Object future = reloadResources.invoke(minecraftServer, enabledIds);
+        Object future;
+        if (oneArg != null) {
+            oneArg.setAccessible(true);
+            future = oneArg.invoke(minecraftServer, enabledIds);
+        } else if (twoArg != null) {
+            twoArg.setAccessible(true);
+            Object cause = resolveCause(twoArg.getParameterTypes()[1]);
+            future = twoArg.invoke(minecraftServer, enabledIds, cause);
+        } else {
+            throw new IllegalStateException("Could not locate reloadResources on " + minecraftServer.getClass().getName());
+        }
+
         if (future instanceof CompletableFuture<?> completableFuture) {
             completableFuture.join();
         }
+    }
+
+    private static Object resolveCause(Class<?> causeType) {
+        if (causeType.isEnum()) {
+            Object[] constants = causeType.getEnumConstants();
+            if (constants != null && constants.length > 0) {
+                for (Object constant : constants) {
+                    if (constant instanceof Enum<?> value && value.name().equals("PLUGIN")) {
+                        return constant;
+                    }
+                }
+                return constants[0];
+            }
+        }
+        return null;
     }
 
     @Override
