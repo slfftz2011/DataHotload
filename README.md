@@ -7,34 +7,42 @@ A Minecraft multi-loader mod/plugin that automatically detects datapack changes 
 - 🔄 **Automatic Datapack Reload**: Watches the `world/datapacks` directory for changes and triggers a vanilla-style reload
 - 📡 **Error Reporting**: Sends detailed error information to connected clients via custom network payloads
 - 🖥️ **Client-Server Separation**: Clean architecture with distinct common/client/server modules
-- 🔌 **Multi-Loader Support**: Fabric, NeoForge, and Bukkit/Paper (Forge placeholder for future)
+- 🔌 **Multi-Loader Support**: Fabric, Forge, NeoForge and Bukkit/Paper across multiple Minecraft versions
+- 🌐 **Cross-Loader Interop**: Clients of any loader can join servers of any other loader; a client-only install stays passive unless it hosts the world
 
-## Supported Loaders (Current)
+## Supported Loaders
 
-| Loader   | Version | Status     |
-|----------|---------|------------|
-| Fabric   | 1.21.1  | ✅ Implemented |
-| NeoForge | 1.21.1  | ✅ Implemented |
-| Bukkit/Paper | 1.21 | ✅ Implemented |
-| Forge    | 1.21.1  | 📋 Placeholder |
+| Loader | Minecraft Versions | Artifact |
+|--------|--------------------|----------|
+| Fabric | 1.18.1, 1.19.4, 1.20.1, 1.20.6, 1.21.1, 1.21.8, 1.21.10, 1.21.11 | `datahotload-fabric-<mc>.jar` |
+| Forge | 1.18.1, 1.19.4, 1.20.1, 1.20.6, 1.21.1 | `datahotload-forge-<mc>-<version>.jar` |
+| NeoForge | 1.21.1, 1.21.8, 1.21.10, 1.21.11 | `datahotload-neoforge-<mc>-<version>.jar` |
+| Bukkit/Paper | 1.21.1 | `datahotload-bukkit-1.21-<version>.jar` |
+
+Every release publishes one jar per row; the matching jar is chosen by Minecraft version and loader.
 
 ## Project Structure
 
 ```
 DataHotload/
-├── core/                    # Loader-agnostic core business logic
+├── core/                    # Loader-agnostic core (shared source, compiled into every adapter)
 │   └── src/main/java/com/slfftz/datahotload/core/
 │       ├── common/          # Shared code (both client & server)
 │       │   ├── network/     # Network payload definitions
 │       │   └── api/         # Extension interfaces (error analysis, GUI)
 │       ├── client/          # Client-side interfaces
 │       └── server/          # Server-side logic (datapack watcher, reloader)
-├── fabric/V1_21_1/          # Fabric 1.21.1 implementation
-├── neoforge/V1_21_1/        # NeoForge 1.21.1 implementation
-├── bukkit/V1_21_1/          # Bukkit/Paper 1.21 implementation
-├── forge/V1_21_1/           # Forge placeholder (future)
-└── .github/workflows/       # CI/CD workflows
+├── fabric/                  # Fabric adapters: V1_18_1, V1_19_4, V1_20_1, V1_20_6, V1_21_1, V1_21_8, V1_21_10, V1_21_11
+├── forge/                   # Forge adapters: V1_18_1, V1_19_4, V1_20_1, V1_20_6, V1_21_1
+├── neoforge/                # NeoForge adapters: V1_21_1 (root project), V1_21_8, V1_21_10, V1_21_11
+├── bukkit/                  # Bukkit/Paper adapter: V1_21_1
+└── .github/                 # CI matrix (build-matrix.json) and workflows
 ```
+
+The root Gradle project builds `core` and the 1.21.1 adapters. Every other version/loader
+combination is a standalone Gradle project with its own `settings.gradle`, `gradle.properties`
+and wrapper; it compiles the shared `core` sources directly into its jar. `.github/build-matrix.json`
+is the single source of truth for CI and release builds.
 
 ## Architecture
 
@@ -42,25 +50,26 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed design.
 
 ## Building
 
-Requires JDK 21. Each loader module can be built independently; the `core` classes are
-embedded into every loader artifact (nested jar for Fabric, jar content for NeoForge and
-Bukkit), so no external shading plugin is required.
+The root project and the 1.21.x Fabric/NeoForge modules use JDK 21. Older versions compile with
+JDK 17 and run on JDK 17/21. Forge 1.20.1+ and Fabric 1.21.8+ use JDK 25 as the Gradle runtime
+(for the ForgeGradle 7 toolchain / Fabric Loom 1.20.2) while still compiling to the target
+release; CI installs it via the `extraJava` field of each matrix entry.
 
 ```bash
-# Build all
+# Build all root project modules (core + 1.21.1 Fabric/NeoForge/Bukkit)
 ./gradlew build
-
-# Build specific loader
-./gradlew :fabric:V1_21_1:build
-./gradlew :neoforge:V1_21_1:build
-./gradlew :bukkit:V1_21_1:build
 
 # Run the core unit tests only
 ./gradlew :core:test
+
+# Build any standalone module from its own directory
+cd fabric/V1_20_1 && ./gradlew build
+cd forge/V1_21_1 && ./gradlew build
+cd neoforge/V1_21_8 && ./gradlew build
 ```
 
-The version is defined once in `gradle.properties` (`mod_version`) and expanded into
-`fabric.mod.json`, `plugin.yml` and `neoforge.mods.toml` during `processResources`.
+The version is defined once per module in `gradle.properties` (`mod_version`) and expanded into
+`fabric.mod.json`, `mods.toml` / `neoforge.mods.toml` and `plugin.yml` during `processResources`.
 
 ## Reload Behaviour
 
@@ -81,6 +90,9 @@ All loaders use the channel `slfftz:datahotload` with the same framing (VarInt l
   and Forge servers, and stays in client-only mode unless it is the host of the world.
 - On NeoForge the payload is registered as optional, which is what allows a NeoForge client to
   join a non-NeoForge server and a non-NeoForge client to join a NeoForge server.
+- On Forge 1.20.6+ the channel is built with `ChannelBuilder...optional()`; on Forge 1.18.1–1.20.1
+  the `SimpleChannel` is registered with `NetworkRegistry.acceptMissingOr`, which likewise accepts
+  peers without the mod.
 - Players without the mod simply do not receive error payloads.
 
 ## License

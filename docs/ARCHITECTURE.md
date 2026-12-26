@@ -7,17 +7,26 @@ DataHotload uses a **client-server separated, loader-agnostic core** architectur
 ## Module Dependency Graph
 
 ```
-                    ┌─────────────┐
-                    │    core     │  (loader-agnostic)
-                    │  (Java lib) │
-                    └──────┬──────┘
-           ┌───────────────┼───────────────┐
-           ▼               ▼               ▼
-    ┌────────────┐  ┌────────────┐  ┌────────────┐
-    │   Fabric   │  │  NeoForge  │  │   Bukkit   │
-    │  V1_21_1   │  │  V1_21_1   │  │  V1_21_1   │
-    └────────────┘  └────────────┘  └────────────┘
+                        ┌─────────────┐
+                        │    core     │  (loader-agnostic)
+                        │  (Java lib) │
+                        └──────┬──────┘
+          ┌──────────────┬─────┴────────┬──────────────┐
+          ▼              ▼              ▼              ▼
+   ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐
+   │   Fabric   │ │   Forge    │ │  NeoForge  │ │   Bukkit   │
+   │  adapters  │ │  adapters  │ │  adapters  │ │  adapter   │
+   └────────────┘ └────────────┘ └────────────┘ └────────────┘
+    1.18.1–1.21.11  1.18.1–1.21.1  1.21.1,       1.21.1
+                                    1.21.8–1.21.11
 ```
+
+### Version Modules
+
+- The root Gradle project contains `core` and the 1.21.1 adapters (`fabric/V1_21_1`, `neoforge/V1_21_1`, `bukkit/V1_21_1`).
+- Every other Minecraft version is a standalone Gradle project under `fabric/`, `forge/` or `neoforge/`. It compiles the shared `core` sources directly (`srcDir '../../core/src/main/java'`) so the core classes are packaged into the adapter jar with no remapping step.
+- `.github/build-matrix.json` lists each module with its JDK, optional toolchain JDK (`extraJava`), Gradle version and artifact glob; both CI (`build.yml`) and release (`release.yml`) consume the same matrix.
+- Newer Minecraft versions impose newer toolchains: Fabric 1.21.8+ needs Fabric Loom 1.20.2 (Gradle 9.9.4 on JDK 25, compiling to Java 21), and Forge 1.20.1+ needs ForgeGradle 7's mavenizer (Gradle 9.8.2/9.9.4 on JDK 25). Older modules build with JDK 17/21 and Gradle 8.10 or earlier.
 
 ## Core Module Design
 
@@ -52,7 +61,7 @@ com.slfftz.datahotload.core
 #### 2. DatapackReloader (Interface)
 - Implementations must provide the asynchronous entry point `reloadAllDatapacks()`; the blocking `reload()` is derived from it
 - Loader-specific implementations call the vanilla reload API:
-  - Fabric/NeoForge: `MinecraftServer#reloadResources(Collection<String>)`, chained so the future completes when the reload actually finished
+  - Fabric/Forge/NeoForge: `MinecraftServer#reloadResources(Collection<String>)`, chained so the future completes when the reload actually finished
   - Bukkit/Paper: no API exists (`Bukkit#reloadData()` only reloads whitelist/ops/bans), so the vanilla path is invoked through NMS reflection: `getPackRepository()` → `reload()` → `getSelectedIds()` → `reloadResources(Collection)`
 - Returns a `ReloadResult` containing success status and any errors
 
@@ -81,14 +90,25 @@ Each loader module implements three adapter layers:
 - `DataHotloadFabricClient` implements `ClientModInitializer`
 - `DataHotloadFabricServer` implements `DedicatedServerModInitializer`
 - Server wiring lives in `FabricServerHooks.install()`, guarded so the main and the dedicated-server entry point do not both start a watcher (on a dedicated server both entry points run)
-- Networking: `ServerPlayNetworking` + `PayloadTypeRegistry` (1.20.2+ style)
-- Reload: `MinecraftServer#reloadResources(Collection<String>)`
+- Networking:
+  - 1.18.1 / 1.19.4 / 1.20.1: `ServerPlayNetworking.registerGlobalReceiver(Identifier, PlayChannelHandler)` with `PacketByteBuf` and `ServerPlayNetworking.canSend`; the client announces the channel through `minecraft:register`
+  - 1.20.6 / 1.21.1 / 1.21.8 / 1.21.10 / 1.21.11: `CustomPayload` + `PayloadTypeRegistry.playS2C().register(...)` and a `StreamCodec`/`PacketCodec`; the receiver is registered through `ServerPlayNetworking` / `ClientPlayNetworking`
+- Reload: `MinecraftServer#reloadResources(Collection<String>)`; the world directory is resolved through `WorldLocator.resolveWorldDir(...)` because `MinecraftServer#getRunDirectory()` returns a `Path` on 1.18.1–1.21.1 and a `File` on 1.20.6+
+
+### Forge Implementation
+- `DataHotloadForge` with `@Mod` annotation; `DataHotloadForgeClient` handles the physical client
+- Networking:
+  - 1.18.1 / 1.19.4 / 1.20.1: `SimpleChannel` created with `NetworkRegistry.newSimpleChannel(..., acceptMissingOr(protocol), acceptMissingOr(protocol))` so a peer without the mod is accepted
+  - 1.20.6 / 1.21.1: `ChannelBuilder.named(...).networkProtocolVersion(1).optional().payloadChannel().play().clientbound().addMain(Type, StreamCodec, handler).build()`; the handler runs `context.enqueueWork(...)` to reach the client thread
+- Reload: `MinecraftServer#reloadResources(Collection<String>)` through `server.getPackRepository().reload()` + `getSelectedIds()` (the 1.20.6+ Forge line has no `getDataPackManager()`)
+- Build: ForgeGradle 7 for 1.20.1+ (mavenizer needs JDK 25; 1.20.1 renames the reobfuscated jar with JDK 17 toolchain), ForgeGradle 5/6 for 1.18.1–1.19.4; `mods.toml` / `neoforge.mods.toml` carry per-version loader and Minecraft ranges
 
 ### NeoForge Implementation
 - `DataHotloadNeoForge` with `@Mod` annotation
 - Client side handled by `NeoForgeClient` (created only when `FMLEnvironment.dist == Dist.CLIENT`)
 - Networking: `RegisterPayloadHandlersEvent` + `CustomPacketPayload`, registered through an **optional** registrar (see below)
 - Reload: `MinecraftServer#reloadResources(Collection<String>)`
+- 1.21.1 lives in the root project; 1.21.8 / 1.21.10 / 1.21.11 are standalone modules built with ModDevGradle 2.0.146
 
 ### Bukkit Implementation
 - `DataHotloadBukkit` extends `JavaPlugin`
@@ -103,7 +123,7 @@ The channel and its framing are the only contract between loaders:
 
 - Channel id: `slfftz:datahotload` on every loader.
 - Body: `DataHotloadPayload#encode()` (protocol version 1), prefixed with a VarInt byte length.
-  Fabric, NeoForge and Bukkit all write exactly this frame, so any server can talk to any
+  Fabric, Forge, NeoForge and Bukkit all write exactly this frame, so any server can talk to any
   client mod and vice versa.
 
 ### Connection negotiation
@@ -111,15 +131,18 @@ The channel and its framing are the only contract between loaders:
 | Side | Behaviour |
 | --- | --- |
 | Fabric client | No handshake. Announces its channels through `minecraft:register`, so a Fabric server's `ServerPlayNetworking#canSend` and Bukkit's listening-channel list both report the channel as supported. |
+| Forge client (1.18.1–1.20.1) | `SimpleChannel` registered with `NetworkRegistry.acceptMissingOr(protocol)` on both version predicates, so a server that does not run the mod is accepted instead of failing the channel version check. |
+| Forge client (1.20.6–1.21.1) | Uses `ChannelBuilder...optional()`; like NeoForge, the configuration-phase negotiation allows a non-Forge server and the client still joins. |
 | NeoForge client | Runs the payload negotiation during the configuration phase. Connecting to a server that is not NeoForge negotiates against an empty channel list; if any registered payload is **not** optional, the client aborts with `neoforge.network.negotiation.failure.vanilla.server.not_supported` (the "server does not use NeoForge" disconnect). The same check runs on the server for non-NeoForge clients (`...vanilla.client.not_supported`). Registering the payload with `PayloadRegistrar#optional()` makes both directions succeed, and the client then announces its optional play channels via `minecraft:register`, which also lets a NeoForge server send to a Fabric client (ad-hoc channels) and lets a Fabric/Bukkit server see a NeoForge client as a listener. |
-| NeoForge server | Sends through `NetworkRegistry#checkPacket`, which rejects any payload whose channel was neither negotiated nor announced as ad-hoc. A client without the channel therefore has to be skipped: `NeoForgeNetworkHandler` treats `UnsupportedOperationException` as "client cannot receive" instead of a failure. |
+| NeoForge / Forge 1.20.6+ server | Sends through the loader's payload registry, which rejects any payload whose channel was neither negotiated nor announced as ad-hoc. A client without the channel therefore has to be skipped: `NeoForgeNetworkHandler` and `ForgeNetworkHandler` treat `UnsupportedOperationException` as "client cannot receive" instead of a failure. |
+| Forge 1.18.1–1.20.1 server | `SimpleChannel#send` to a player without the channel is guarded per player and logged at debug level, so one incompatible client never aborts the broadcast to the others. |
 | Bukkit server | Plain plugin messages; vanilla clients wrap unknown payload ids in `DiscardedPayload` and ignore them, modded clients decode them. |
 
 ### Client-only behaviour
 
 Server-side wiring (watcher, reloader, broadcast) is installed only when a server instance
-actually starts in the current JVM (`SERVER_STARTED` on Fabric, `ServerStartingEvent` on
-NeoForge, `onEnable` on Bukkit). Joining someone else's server therefore leaves the mod in
+actually starts in the current JVM (`SERVER_STARTED` on Fabric, `ServerStartingEvent` on Forge
+and NeoForge, `onEnable` on Bukkit). Joining someone else's server therefore leaves the mod in
 client-only mode: only the payload receiver and `ClientEntryPoint` are active, and nothing is
 sent to a server that does not run DataHotload.
 
@@ -153,10 +176,10 @@ File Change → DatapackWatcher → ServerEntryPoint → DatapackReloader
                                                                ▼
                                                       DataHotloadPayload
                                                                │
-                    ┌──────────────────────────────────────────┼──────────────────┐
-                    ▼                                          ▼                  ▼
-             Fabric Client                              NeoForge Client    Bukkit Client
-          (GUI TODO: render)                          (GUI TODO: render)  (mod required)
+                    ┌──────────────────────┬────────────────────┬──────────────────┐
+                    ▼                      ▼                    ▼                  ▼
+             Fabric Client         Forge Client        NeoForge Client    Bukkit Client
+          (GUI TODO: render)    (GUI TODO: render)  (GUI TODO: render)  (mod required)
 ```
 
 ## Future Extension Points
@@ -170,8 +193,3 @@ File Change → DatapackWatcher → ServerEntryPoint → DatapackReloader
 - In-game HUD notification
 - Detailed error screen with stack trace viewer
 - Copy-to-clipboard functionality
-
-### Forge Support
-- Directory structure already in place (`forge/V1_21_1/`)
-- Will use `@Mod` + `SimpleChannel` / `EventNetty` networking
-- Target: Forge 1.21.1 (or latest compatible)
