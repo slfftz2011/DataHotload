@@ -9,74 +9,110 @@ permissions:
   contents: write
 
 jobs:
-  build-all:
-    name: Build All Loaders
+  prepare:
+    name: Prepare Matrix
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.read.outputs.matrix }}
+      prerelease: ${{ steps.flag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "matrix=$(jq -c . .github/build-matrix.json)" >> "$GITHUB_OUTPUT"
+      - id: flag
+        run: |
+          if [[ "${GITHUB_REF_NAME}" =~ -(alpha|beta|rc) ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: ${{ matrix.java }}
 
-      - name: Setup Gradle
+      - name: Setup Gradle ${{ matrix.gradle }}
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ matrix.gradle }}
 
-      - name: Build Core
-        run: ./gradlew :core:build --no-daemon
+      - name: Build ${{ matrix.name }}
+        working-directory: ${{ matrix.dir }}
+        run: gradle ${{ matrix.tasks }} --no-daemon --console=plain
 
-      - name: Build Fabric 1.21.1
-        run: ./gradlew :fabric:V1_21_1:build --no-daemon
-
-      - name: Build NeoForge 1.21.1
-        run: ./gradlew :neoforge:V1_21_1:build --no-daemon
-
-      - name: Build Bukkit/Paper 1.21
-        run: ./gradlew :bukkit:V1_21_1:build --no-daemon
-
-      - name: Collect Release Jars
+      - name: Stage ${{ matrix.name }} Jar
+        if: ${{ matrix.publish }}
         run: |
           mkdir -p release-artifacts
-          find fabric neoforge bukkit -path "*/build/libs/*.jar" \
-            ! -name "*-sources.jar" \
-            ! -name "*-javadoc.jar" \
-            ! -name "*-dev.jar" \
-            -exec cp {} release-artifacts/ \;
-          ls -la release-artifacts/
-          test -n "$(ls -A release-artifacts)"
+          for f in ${{ matrix.jar }}; do
+            case "$f" in *-sources.jar|*-dev.jar) continue;; esac
+            cp "$f" release-artifacts/
+          done
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
+        if: ${{ matrix.publish }}
+        with:
+          name: release-jar-${{ matrix.name }}
+          path: release-artifacts/*.jar
+          if-no-files-found: error
+
+  publish:
+    name: Create Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-jar-*
+          merge-multiple: true
+          path: release-artifacts
+
+      - name: List Release Jars
+        run: find release-artifacts -type f -name "*.jar" -printf "%f\n" | sort
+
+      - uses: softprops/action-gh-release@v2
         with:
           name: DataHotload ${{ github.ref_name }}
-          make_latest: true
-          files: |
-            release-artifacts/*.jar
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.prerelease != 'true' }}
+          files: release-artifacts/*.jar
           body: |
             ## DataHotload ${{ github.ref_name }}
 
-            ### Supported Platforms
+            Multi-loader datapack hot-reload mod/plugin. Each artifact bundles the loader-agnostic core.
+
+            ### Supported Platforms (included in this build)
             | Loader | Minecraft | Artifact |
             | --- | --- | --- |
             | Fabric | 1.21.1 | `datahotload-fabric-1.21.1-*.jar` |
             | NeoForge | 1.21.1 | `datahotload-neoforge-1.21.1-*.jar` |
             | Bukkit / Paper | 1.21.1 | `datahotload-bukkit-1.21-*.jar` |
+            | Fabric | 1.18.1 | `datahotload-fabric-1.18.1-*.jar` |
+            | Forge | 1.18.1 | `datahotload-forge-1.18.1-*.jar` |
 
             ### Features
             - Automatic datapack change detection under `world/datapacks` (zip files, unpacked packs, nested edits), debounced into a single reload
             - Reload rescans the pack repository first, so a datapack dropped into the folder is active right after the reload
-            - Reload failures are reported to connected clients over the `slfftz:datahotload` channel; the client keeps the last 50 errors
-            - Cross-loader clients: a Fabric or NeoForge client can join vanilla, Paper, Fabric and NeoForge servers; the NeoForge payload is registered as optional so it never blocks the handshake
-            - Client-only installs are supported: the watcher only starts when the local JVM actually runs a server
+            - Reload failures are reported to connected clients over the `slfftz:datahotload` channel (v1 wire format)
+            - Clients can be installed alone and join servers of any loader; the NeoForge payload is optional so it never blocks the handshake
 
             ### Installation
-            - **Fabric**: place the jar in `mods/` (requires Fabric API)
-            - **NeoForge**: place the jar in `mods/`
-            - **Bukkit / Paper**: place the jar in `plugins/`
+            - Fabric / Forge / NeoForge: place the matching jar in `mods/`
+            - Bukkit / Paper: place the jar in `plugins/`
 
             ### Known Limitations
             - The client-side error GUI is not implemented yet; received errors are written to the client log and kept in the client history
-            - Forge 1.21.1 is not supported yet
-            - The Bukkit/Paper reload mirrors the vanilla `/reload` path through NMS reflection and requires Mojang official mappings (Paper 1.20.5+)
+            - Bukkit/Paper reload mirrors the vanilla `/reload` path through NMS reflection and requires Mojang official mappings (Paper 1.20.5+)

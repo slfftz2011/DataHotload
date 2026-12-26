@@ -1,0 +1,60 @@
+plugins {
+    id 'fabric-loom' version '1.8.10'
+    id 'java'
+}
+
+base {
+    archivesName = "datahotload-fabric-${minecraft_version}"
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    compileOnly 'org.slf4j:slf4j-api:2.0.9'
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir '../../core/src/main/java'
+        }
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            mod_id            : mod_id,
+            mod_name          : mod_name,
+            mod_description   : mod_description,
+            mod_version       : mod_version,
+            minecraft_version : minecraft_version,
+            loader_version    : loader_version
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['fabric.mod.json']) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes('Implementation-Version': mod_version)
+    }
+}
