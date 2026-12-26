@@ -124,6 +124,7 @@ jobs:
             | Forge | 1.20.1 | `datahotload-forge-1.20.1-*.jar` |
             | Fabric | 1.20.6 | `datahotload-fabric-1.20.6.jar` |
             | Forge | 1.20.6 | `datahotload-forge-1.20.6-*.jar` |
+            | Forge | 1.21.1 | `datahotload-forge-1.21.1-*.jar` |
 
             ### Features
             - Automatic datapack change detection under `world/datapacks` (zip files, unpacked packs, nested edits), debounced into a single reload

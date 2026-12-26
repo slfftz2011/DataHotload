@@ -108,5 +108,15 @@
     "tasks": "build",
     "jar": "forge/V1_20_6/build/libs/*.jar",
     "publish": true
+  },
+  {
+    "name": "Forge 1.21.1",
+    "dir": "forge/V1_21_1",
+    "java": "21",
+    "extraJava": "25",
+    "gradle": "9.8.2",
+    "tasks": "build",
+    "jar": "forge/V1_21_1/build/libs/*.jar",
+    "publish": true
   }
 ]
