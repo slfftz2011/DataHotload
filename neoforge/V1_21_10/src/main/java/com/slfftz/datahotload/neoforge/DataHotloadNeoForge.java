@@ -49,7 +49,7 @@ public class DataHotloadNeoForge {
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
 
         // Client-only initialization
-        if (FMLEnvironment.dist == Dist.CLIENT) {
+        if (FMLEnvironment.getDist() == Dist.CLIENT) {
             initializeClient();
         }
 
