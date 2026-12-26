@@ -74,7 +74,14 @@ The version is defined once in `gradle.properties` (`mod_version`) and expanded 
 
 ## Network Channel
 
-All loaders use the channel namespace `slfftz:datahotload` for custom payloads.
+All loaders use the channel `slfftz:datahotload` with the same framing (VarInt length +
+`DataHotloadPayload` v1 body), so a server and a client of different loaders interoperate.
+
+- The mod can be installed on a client only: it joins vanilla, Bukkit/Paper, Fabric, NeoForge
+  and Forge servers, and stays in client-only mode unless it is the host of the world.
+- On NeoForge the payload is registered as optional, which is what allows a NeoForge client to
+  join a non-NeoForge server and a non-NeoForge client to join a NeoForge server.
+- Players without the mod simply do not receive error payloads.
 
 ## License
 

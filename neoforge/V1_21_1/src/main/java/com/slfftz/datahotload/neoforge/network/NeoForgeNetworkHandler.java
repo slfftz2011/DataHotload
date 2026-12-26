@@ -35,6 +35,8 @@ public class NeoForgeNetworkHandler implements NetworkHandler<ServerPlayer> {
         }
         try {
             player.connection.send(new ClientboundCustomPayloadPacket(new NeoForgePayload(payload)));
+        } catch (UnsupportedOperationException e) {
+            LOGGER.debug("[DataHotload] {} cannot receive the payload channel: {}", player.getName().getString(), e.getMessage());
         } catch (RuntimeException e) {
             LOGGER.warn("[DataHotload] Failed to send payload to {}: {}", player.getName().getString(), e.getMessage());
         }

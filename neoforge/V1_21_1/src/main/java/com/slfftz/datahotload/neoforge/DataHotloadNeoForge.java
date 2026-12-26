@@ -78,14 +78,14 @@ public class DataHotloadNeoForge {
      * The handler is only invoked on the physical client for S2C packets.
      */
     private void registerPayloads(final RegisterPayloadHandlersEvent event) {
-        final PayloadRegistrar registrar =
-                event.registrar(String.valueOf(DataHotloadConstants.PROTOCOL_VERSION));
+        final PayloadRegistrar registrar = event.registrar(String.valueOf(DataHotloadConstants.PROTOCOL_VERSION))
+                .optional();
         registrar.playToClient(
                 NeoForgePayload.TYPE,
                 NeoForgePayload.STREAM_CODEC,
                 this::handleClientPayload
         );
-        LOGGER.info("[DataHotload] Registered NeoForge S2C payload on {}", DataHotloadConstants.CHANNEL_ID);
+        LOGGER.info("[DataHotload] Registered optional NeoForge S2C payload on {}", DataHotloadConstants.CHANNEL_ID);
     }
 
     /**

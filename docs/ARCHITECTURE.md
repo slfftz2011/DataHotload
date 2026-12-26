@@ -87,7 +87,7 @@ Each loader module implements three adapter layers:
 ### NeoForge Implementation
 - `DataHotloadNeoForge` with `@Mod` annotation
 - Client side handled by `NeoForgeClient` (created only when `FMLEnvironment.dist == Dist.CLIENT`)
-- Networking: `RegisterPayloadHandlersEvent` + `CustomPacketPayload`
+- Networking: `RegisterPayloadHandlersEvent` + `CustomPacketPayload`, registered through an **optional** registrar (see below)
 - Reload: `MinecraftServer#reloadResources(Collection<String>)`
 
 ### Bukkit Implementation
@@ -96,6 +96,45 @@ Each loader module implements three adapter layers:
 - Reload: NMS reflection (`getPackRepository()` → `reload()` → `getSelectedIds()` → `reloadResources(Collection)`) - neither Bukkit nor Paper exposes a datapack reload API
 - The reload runs inline when the caller is already on the main thread; blocking on a task that needs that thread would deadlock `/datahotload reload`
 - Note: Bukkit clients need the corresponding mod installed to receive payloads
+
+## Cross-Loader Interoperability
+
+The channel and its framing are the only contract between loaders:
+
+- Channel id: `slfftz:datahotload` on every loader.
+- Body: `DataHotloadPayload#encode()` (protocol version 1), prefixed with a VarInt byte length.
+  Fabric, NeoForge and Bukkit all write exactly this frame, so any server can talk to any
+  client mod and vice versa.
+
+### Connection negotiation
+
+| Side | Behaviour |
+| --- | --- |
+| Fabric client | No handshake. Announces its channels through `minecraft:register`, so a Fabric server's `ServerPlayNetworking#canSend` and Bukkit's listening-channel list both report the channel as supported. |
+| NeoForge client | Runs the payload negotiation during the configuration phase. Connecting to a server that is not NeoForge negotiates against an empty channel list; if any registered payload is **not** optional, the client aborts with `neoforge.network.negotiation.failure.vanilla.server.not_supported` (the "server does not use NeoForge" disconnect). The same check runs on the server for non-NeoForge clients (`...vanilla.client.not_supported`). Registering the payload with `PayloadRegistrar#optional()` makes both directions succeed, and the client then announces its optional play channels via `minecraft:register`, which also lets a NeoForge server send to a Fabric client (ad-hoc channels) and lets a Fabric/Bukkit server see a NeoForge client as a listener. |
+| NeoForge server | Sends through `NetworkRegistry#checkPacket`, which rejects any payload whose channel was neither negotiated nor announced as ad-hoc. A client without the channel therefore has to be skipped: `NeoForgeNetworkHandler` treats `UnsupportedOperationException` as "client cannot receive" instead of a failure. |
+| Bukkit server | Plain plugin messages; vanilla clients wrap unknown payload ids in `DiscardedPayload` and ignore them, modded clients decode them. |
+
+### Client-only behaviour
+
+Server-side wiring (watcher, reloader, broadcast) is installed only when a server instance
+actually starts in the current JVM (`SERVER_STARTED` on Fabric, `ServerStartingEvent` on
+NeoForge, `onEnable` on Bukkit). Joining someone else's server therefore leaves the mod in
+client-only mode: only the payload receiver and `ClientEntryPoint` are active, and nothing is
+sent to a server that does not run DataHotload.
+
+### Constraints for client-to-server payloads (future error reporting)
+
+- NeoForge blocks serverbound payloads on channels that were not negotiated:
+  `NetworkRegistry#checkPacket` throws `UnsupportedOperationException` from
+  `ClientCommonPacketListenerImpl#send`. A client must therefore check the negotiated setup
+  (or catch the exception) before reporting anything, and the payload must be registered as
+  optional.
+- Fabric clients use `ClientPlayNetworking#canSend`.
+- Bukkit servers need `registerIncomingPluginChannel` plus a `Messenger` listener; they only
+  receive messages from clients that listen on the channel.
+- Because the other side may not have the mod at all, any report has to be best effort: no
+  retry loops, no disconnects, no error screens when the channel is absent.
 
 ## Data Flow
 

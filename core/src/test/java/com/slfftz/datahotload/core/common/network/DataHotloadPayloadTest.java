@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,6 +21,16 @@ class DataHotloadPayloadTest {
                 "\tat net.minecraft.server.MinecraftServer.reloadResources(MinecraftServer.java:900)");
         return new DataHotloadPayload(DataHotloadPayload.Severity.ERROR, "broken_pack.zip",
                 "Unknown recipe type: foo:bar", trace);
+    }
+
+    @Test
+    void wireFormatMatchesProtocolVersionOne() {
+        DataHotloadPayload payload = new DataHotloadPayload(1, 1_700_000_000_000L,
+                DataHotloadPayload.Severity.WARNING, "pack.zip", "boom", List.of("line1", "line2"));
+
+        assertEquals("000000010000018bcfe5680000000001000000087061636b2e7a697000000004626f6f6d"
+                        + "00000002000000056c696e6531000000056c696e6532",
+                HexFormat.of().formatHex(payload.encode()));
     }
 
     @Test
