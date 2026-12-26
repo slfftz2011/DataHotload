@@ -1,8 +1,74 @@
 [
-  { "name": "Core", "dir": ".", "java": "21", "gradle": "8.10", "tasks": ":core:build", "jar": "core/build/libs/*.jar", "publish": false },
-  { "name": "Bukkit 1.21.1", "dir": ".", "java": "21", "gradle": "8.10", "tasks": ":bukkit:V1_21_1:build", "jar": "bukkit/V1_21_1/build/libs/*.jar", "publish": true },
-  { "name": "Fabric 1.21.1", "dir": ".", "java": "21", "gradle": "8.10", "tasks": ":fabric:V1_21_1:build", "jar": "fabric/V1_21_1/build/libs/*.jar", "publish": true },
-  { "name": "NeoForge 1.21.1", "dir": ".", "java": "21", "gradle": "8.10", "tasks": ":neoforge:V1_21_1:build", "jar": "neoforge/V1_21_1/build/libs/*.jar", "publish": true },
-  { "name": "Fabric 1.18.1", "dir": "fabric/V1_18_1", "java": "17", "gradle": "8.10", "tasks": "build", "jar": "fabric/V1_18_1/build/libs/*.jar", "publish": true },
-  { "name": "Forge 1.18.1", "dir": "forge/V1_18_1", "java": "17", "gradle": "7.3", "tasks": "build", "jar": "forge/V1_18_1/build/libs/*.jar", "publish": true }
+  {
+    "name": "Core",
+    "dir": ".",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": ":core:build",
+    "jar": "core/build/libs/*.jar",
+    "publish": false
+  },
+  {
+    "name": "Bukkit 1.21.1",
+    "dir": ".",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": ":bukkit:V1_21_1:build",
+    "jar": "bukkit/V1_21_1/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Fabric 1.21.1",
+    "dir": ".",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": ":fabric:V1_21_1:build",
+    "jar": "fabric/V1_21_1/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "NeoForge 1.21.1",
+    "dir": ".",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": ":neoforge:V1_21_1:build",
+    "jar": "neoforge/V1_21_1/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Fabric 1.18.1",
+    "dir": "fabric/V1_18_1",
+    "java": "17",
+    "gradle": "8.10",
+    "tasks": "build",
+    "jar": "fabric/V1_18_1/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Forge 1.18.1",
+    "dir": "forge/V1_18_1",
+    "java": "17",
+    "gradle": "7.3",
+    "tasks": "build",
+    "jar": "forge/V1_18_1/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Fabric 1.19.4",
+    "dir": "fabric/V1_19_4",
+    "java": "17",
+    "gradle": "8.10",
+    "tasks": "build",
+    "jar": "fabric/V1_19_4/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Forge 1.19.4",
+    "dir": "forge/V1_19_4",
+    "java": "17",
+    "gradle": "8.8",
+    "tasks": "build",
+    "jar": "forge/V1_19_4/build/libs/*.jar",
+    "publish": true
+  }
 ]
