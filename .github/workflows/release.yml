@@ -116,9 +116,9 @@ jobs:
             | Fabric | 1.21.1 | `datahotload-fabric-1.21.1-*.jar` |
             | NeoForge | 1.21.1 | `datahotload-neoforge-1.21.1-*.jar` |
             | Bukkit / Paper | 1.21.1 | `datahotload-bukkit-1.21-*.jar` |
-            | Fabric | 1.18.1 | `datahotload-fabric-1.18.1-*.jar` |
+            | Fabric | 1.18.1 | `datahotload-fabric-1.18.1.jar` |
             | Forge | 1.18.1 | `datahotload-forge-1.18.1-*.jar` |
-            | Fabric | 1.19.4 | `datahotload-fabric-1.19.4-*.jar` |
+            | Fabric | 1.19.4 | `datahotload-fabric-1.19.4.jar` |
             | Forge | 1.19.4 | `datahotload-forge-1.19.4-*.jar` |
             | Fabric | 1.20.1 | `datahotload-fabric-1.20.1.jar` |
             | Forge | 1.20.1 | `datahotload-forge-1.20.1-*.jar` |
