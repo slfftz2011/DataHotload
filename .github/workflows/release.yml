@@ -39,39 +39,44 @@ jobs:
       - name: Collect Release Jars
         run: |
           mkdir -p release-artifacts
-          find . -path "*/build/libs/*.jar" \
+          find fabric neoforge bukkit -path "*/build/libs/*.jar" \
             ! -name "*-sources.jar" \
             ! -name "*-javadoc.jar" \
             ! -name "*-dev.jar" \
             -exec cp {} release-artifacts/ \;
           ls -la release-artifacts/
+          test -n "$(ls -A release-artifacts)"
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           name: DataHotload ${{ github.ref_name }}
-          generate_release_notes: true
+          make_latest: true
           files: |
             release-artifacts/*.jar
           body: |
             ## DataHotload ${{ github.ref_name }}
 
-            ### Supported Loaders
-            - **Fabric** 1.21.1
-            - **NeoForge** 1.21.1
-            - **Bukkit/Paper** 1.21
+            ### Supported Platforms
+            | Loader | Minecraft | Artifact |
+            | --- | --- | --- |
+            | Fabric | 1.21.1 | `datahotload-fabric-1.21.1-*.jar` |
+            | NeoForge | 1.21.1 | `datahotload-neoforge-1.21.1-*.jar` |
+            | Bukkit / Paper | 1.21.1 | `datahotload-bukkit-1.21-*.jar` |
 
             ### Features
-            - 🔄 Automatic datapack change detection and reload
-            - 📡 Error reporting to clients via custom network payloads
-            - 🖥️ Client-server separated architecture
+            - Automatic datapack change detection under `world/datapacks` (zip files, unpacked packs, nested edits), debounced into a single reload
+            - Reload rescans the pack repository first, so a datapack dropped into the folder is active right after the reload
+            - Reload failures are reported to connected clients over the `slfftz:datahotload` channel; the client keeps the last 50 errors
+            - Cross-loader clients: a Fabric or NeoForge client can join vanilla, Paper, Fabric and NeoForge servers; the NeoForge payload is registered as optional so it never blocks the handshake
+            - Client-only installs are supported: the watcher only starts when the local JVM actually runs a server
 
             ### Installation
-            - Fabric: Place jar in `mods/` folder (requires Fabric API)
-            - NeoForge: Place jar in `mods/` folder
-            - Bukkit/Paper: Place jar in `plugins/` folder
+            - **Fabric**: place the jar in `mods/` (requires Fabric API)
+            - **NeoForge**: place the jar in `mods/`
+            - **Bukkit / Paper**: place the jar in `plugins/`
 
-            ### Notes
-            - Client GUI error display is planned (not yet implemented)
-            - Error analysis and translation is planned (not yet implemented)
-            - Forge support is planned (placeholder directory exists)
+            ### Known Limitations
+            - The client-side error GUI is not implemented yet; received errors are written to the client log and kept in the client history
+            - Forge 1.21.1 is not supported yet
+            - The Bukkit/Paper reload mirrors the vanilla `/reload` path through NMS reflection and requires Mojang official mappings (Paper 1.20.5+)
