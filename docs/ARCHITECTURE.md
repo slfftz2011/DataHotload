@@ -24,7 +24,8 @@ DataHotload uses a **client-server separated, loader-agnostic core** architectur
 ### Version Modules
 
 - The root Gradle project contains `core` and the 1.21.1 Fabric/NeoForge adapters (`fabric/V1_21_1`, `neoforge/V1_21_1`).
-- Every other Minecraft version is a standalone Gradle project under `fabric/`, `forge/`, `neoforge/` or `bukkit/`. It compiles the shared `core` sources directly (`srcDir '../../core/src/main/java'`) so the core classes are packaged into the adapter jar with no remapping step.
+- Every other Minecraft version is a standalone Gradle project under `fabric/`, `forge/` or `neoforge/`. It compiles the shared `core` sources directly (`srcDir '../../core/src/main/java'`) so the core classes are packaged into the adapter jar with no remapping step.
+- `bukkit/` is a single standalone module for all supported versions (1.18.1–1.21.11), producing one `datahotload-bukkit.jar`. It compiles once against the Paper 1.18.1 API with Java 17 bytecode and handles version-specific server internals through reflection, so no per-version Bukkit modules are needed.
 - `.github/build-matrix.json` lists each module with its JDK, optional toolchain JDK (`extraJava`), Gradle version and artifact glob; both CI (`build.yml`) and release (`release.yml`) consume the same matrix.
 - Newer Minecraft versions impose newer toolchains: Fabric 1.21.8+ needs Fabric Loom 1.20.2 (Gradle 9.9.4 on JDK 25, compiling to Java 21), and Forge 1.20.1+ needs ForgeGradle 7's mavenizer (Gradle 9.8.2/9.9.4 on JDK 25). Older modules build with JDK 17/21 and Gradle 8.10 or earlier.
 
@@ -115,7 +116,7 @@ Each loader module implements three adapter layers:
 - Networking: Plugin Messaging Channel (`slfftz:datahotload`) via `Messenger`
 - Reload: `PackRepository` rescan + `MinecraftServer#reloadResources(...)` through reflection, locating the repository by type and the reload method by signature so it works with both Mojang-mapped (Paper 1.20.5+) and Spigot-mapped (Paper 1.18.1–1.20.1) server builds; enabled pack ids come from `PackRepository#getSelectedIds()` or Paper's `DatapackManager#getEnabledPacks()`
 - Paper 1.18.1–1.20.1 expose only `reloadResources(Collection, ServerResourcesReloadedEvent.Cause)`, so the reloader resolves the cause enum (`PLUGIN`) reflectively
-- Each supported Minecraft version (1.18.1, 1.19.4, 1.20.1, 1.20.6, 1.21.1, 1.21.8, 1.21.10, 1.21.11) has its own module, compiled against the matching Paper API; 1.18.1–1.20.1 target Java 17, 1.20.6+ target Java 21
+- One module (`bukkit/`) and one jar (`datahotload-bukkit.jar`) cover every supported version (1.18.1–1.21.11): compiled once against the Paper 1.18.1 API with Java 17 bytecode and `api-version: '1.18'`; all version-specific differences are resolved reflectively at runtime
 - The reload runs inline when the caller is already on the main thread; blocking on a task that needs that thread would deadlock `/datahotload reload`
 - Note: Bukkit clients need the corresponding mod installed to receive payloads
 

@@ -9,75 +9,12 @@
     "publish": false
   },
   {
-    "name": "Bukkit 1.18.1",
-    "dir": "bukkit/V1_18_1",
+    "name": "Bukkit",
+    "dir": "bukkit",
     "java": "17",
     "gradle": "8.10",
     "tasks": "build",
-    "jar": "bukkit/V1_18_1/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.19.4",
-    "dir": "bukkit/V1_19_4",
-    "java": "17",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_19_4/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.20.1",
-    "dir": "bukkit/V1_20_1",
-    "java": "17",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_20_1/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.20.6",
-    "dir": "bukkit/V1_20_6",
-    "java": "21",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_20_6/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.21.1",
-    "dir": "bukkit/V1_21_1",
-    "java": "21",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_21_1/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.21.8",
-    "dir": "bukkit/V1_21_8",
-    "java": "21",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_21_8/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.21.10",
-    "dir": "bukkit/V1_21_10",
-    "java": "21",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_21_10/build/libs/*.jar",
-    "publish": true
-  },
-  {
-    "name": "Bukkit 1.21.11",
-    "dir": "bukkit/V1_21_11",
-    "java": "21",
-    "gradle": "8.10",
-    "tasks": "build",
-    "jar": "bukkit/V1_21_11/build/libs/*.jar",
+    "jar": "bukkit/build/libs/*.jar",
     "publish": true
   },
   {

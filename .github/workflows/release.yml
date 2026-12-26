@@ -115,14 +115,7 @@ jobs:
             | --- | --- | --- |
             | Fabric | 1.21.1 | `datahotload-fabric-1.21.1-*.jar` |
             | NeoForge | 1.21.1 | `datahotload-neoforge-1.21.1-*.jar` |
-            | Bukkit / Paper | 1.18.1 | `datahotload-bukkit-1.18.1.jar` |
-            | Bukkit / Paper | 1.19.4 | `datahotload-bukkit-1.19.4.jar` |
-            | Bukkit / Paper | 1.20.1 | `datahotload-bukkit-1.20.1.jar` |
-            | Bukkit / Paper | 1.20.6 | `datahotload-bukkit-1.20.6.jar` |
-            | Bukkit / Paper | 1.21.1 | `datahotload-bukkit-1.21.1.jar` |
-            | Bukkit / Paper | 1.21.8 | `datahotload-bukkit-1.21.8.jar` |
-            | Bukkit / Paper | 1.21.10 | `datahotload-bukkit-1.21.10.jar` |
-            | Bukkit / Paper | 1.21.11 | `datahotload-bukkit-1.21.11.jar` |
+            | Bukkit / Paper | 1.18.1 – 1.21.11 | `datahotload-bukkit.jar` |
             | Fabric | 1.18.1 | `datahotload-fabric-1.18.1.jar` |
             | Forge | 1.18.1 | `datahotload-forge-1.18.1-*.jar` |
             | Fabric | 1.19.4 | `datahotload-fabric-1.19.4.jar` |
@@ -139,6 +132,15 @@ jobs:
             | Fabric | 1.21.11 | `datahotload-fabric-1.21.11.jar` |
             | NeoForge | 1.21.11 | `datahotload-neoforge-1.21.11-*.jar` |
 
+            ### Bukkit / Paper: single universal jar
+
+            Starting with v1.3.0, Bukkit / Paper is published as **one jar** — `datahotload-bukkit.jar` — covering every supported Minecraft version (1.18.1 through 1.21.11). The eight per-version `datahotload-bukkit-<mc>.jar` artifacts from v1.2.0 and earlier are replaced by this single file.
+
+            - Compiled once against the Paper 1.18.1 API with Java 17 bytecode (runs on both Java 17 and Java 21 servers) and `api-version: '1.18'`
+            - All NMS access is reflective and resolves the pack repository and reload method by type/signature, so the same jar works on Spigot-mapped Paper (1.18.1–1.20.1) and Mojang-mapped Paper (1.20.5+)
+            - Verified on Paper 1.18.1 (Spigot mappings) and Paper 1.21.11 (Mojang mappings)
+            - Existing installs can simply replace the old jar with `datahotload-bukkit.jar`
+
             ### Features
             - Automatic datapack change detection under `world/datapacks` (zip files, unpacked packs, nested edits), debounced into a single reload
             - Reload rescans the pack repository first, so a datapack dropped into the folder is active right after the reload
@@ -147,8 +149,8 @@ jobs:
 
             ### Installation
             - Fabric / Forge / NeoForge: place the matching jar in `mods/`
-            - Bukkit / Paper: place the jar in `plugins/`
+            - Bukkit / Paper: place `datahotload-bukkit.jar` in `plugins/`
 
             ### Known Limitations
             - The client-side error GUI is not implemented yet; received errors are written to the client log and kept in the client history
-            - Bukkit/Paper reload mirrors the vanilla `/reload` path through Paper's datapack API and NMS reflection; Paper is required
+            - Bukkit/Paper reload mirrors the vanilla `/reload` path through Paper's datapack API and NMS reflection; Paper is required (plain Spigot lacks the datapack API)

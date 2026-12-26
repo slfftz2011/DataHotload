@@ -3,7 +3,7 @@ plugins {
 }
 
 base {
-    archivesName = "datahotload-bukkit-${minecraft_version}"
+    archivesName = "datahotload-bukkit"
 }
 
 repositories {
@@ -14,14 +14,14 @@ repositories {
 }
 
 dependencies {
-    compileOnly "io.papermc.paper:paper-api:${minecraft_version}-R0.1-SNAPSHOT"
+    compileOnly "io.papermc.paper:paper-api:${paper_api_version}"
     compileOnly 'org.slf4j:slf4j-api:2.0.9'
 }
 
 sourceSets {
     main {
         java {
-            srcDir '../../core/src/main/java'
+            srcDir '../core/src/main/java'
         }
     }
 }
