@@ -118,5 +118,62 @@
     "tasks": "build",
     "jar": "forge/V1_21_1/build/libs/*.jar",
     "publish": true
+  },
+  {
+    "name": "Fabric 1.21.8",
+    "dir": "fabric/V1_21_8",
+    "java": "21",
+    "extraJava": "25",
+    "gradle": "9.9.4",
+    "tasks": "build",
+    "jar": "fabric/V1_21_8/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "NeoForge 1.21.8",
+    "dir": "neoforge/V1_21_8",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": "build",
+    "jar": "neoforge/V1_21_8/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Fabric 1.21.10",
+    "dir": "fabric/V1_21_10",
+    "java": "21",
+    "extraJava": "25",
+    "gradle": "9.9.4",
+    "tasks": "build",
+    "jar": "fabric/V1_21_10/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "NeoForge 1.21.10",
+    "dir": "neoforge/V1_21_10",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": "build",
+    "jar": "neoforge/V1_21_10/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "Fabric 1.21.11",
+    "dir": "fabric/V1_21_11",
+    "java": "21",
+    "extraJava": "25",
+    "gradle": "9.9.4",
+    "tasks": "build",
+    "jar": "fabric/V1_21_11/build/libs/*.jar",
+    "publish": true
+  },
+  {
+    "name": "NeoForge 1.21.11",
+    "dir": "neoforge/V1_21_11",
+    "java": "21",
+    "gradle": "8.10",
+    "tasks": "build",
+    "jar": "neoforge/V1_21_11/build/libs/*.jar",
+    "publish": true
   }
 ]
