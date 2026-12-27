@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.svg" width="128" alt="DataHotload icon" />
+  <img src="assets/icon.png" width="128" alt="DataHotload icon" />
 </p>
 
 # DataHotload
@@ -44,13 +44,13 @@ DataHotload/
 ├── neoforge/                # NeoForge adapters: V1_21_1 (root project), V1_21_8, V1_21_10, V1_21_11
 ├── bukkit/                  # Bukkit/Paper adapter (single module, one jar for 1.18.1–1.21.11)
 ├── assets/                  # Icon assets: icon.png (512px) and mod-icon.png (256px)
-├── icon.svg                 # Vector source of the icon
 └── .github/                 # CI matrix (build-matrix.json) and workflows
 ```
 
-Icon assets live in `assets/`: `icon.png` (512×512) is the source for the GitHub avatar and
-the Modrinth project icon, `mod-icon.png` (256×256) is packed into every mod jar as `icon.png`
-and referenced from `fabric.mod.json` (`icon`), `mods.toml` and `neoforge.mods.toml` (`logoFile`).
+Icon assets live in `assets/`: `icon.png` (512×512 pixel art) is used for the GitHub avatar and
+the Modrinth project icon, `mod-icon.png` (256×256, nearest-neighbour downscale) is packed into
+every mod jar as `icon.png` and referenced from `fabric.mod.json` (`icon`), `mods.toml` and
+`neoforge.mods.toml` (`logoFile`).
 
 The root Gradle project builds `core` and the 1.21.1 Fabric/NeoForge adapters. Every other
 version/loader combination is a standalone Gradle project with its own `settings.gradle`,
