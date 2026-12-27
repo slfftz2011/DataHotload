@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon.svg" width="128" alt="DataHotload icon" />
+</p>
+
 # DataHotload
 
 A Minecraft multi-loader mod/plugin that automatically detects datapack changes and reloads them, with error reporting to clients.
