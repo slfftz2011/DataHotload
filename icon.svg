@@ -11,7 +11,8 @@
   </defs>
 
   <path d="M24 0 H232 L256 24 V232 L232 256 H24 L0 232 V24 Z" fill="url(#bg)" stroke="#4a5263" stroke-width="4"/>
-  <path d="M30 8 H226 L248 30 V226 L226 248 H30 L8 226 V30 Z" fill="none" stroke="#394150" stroke-width="2"/>
+  <path d="M30 8 H226 L248 30 V226" fill="none" stroke="#394150" stroke-width="2"/>
+  <path d="M8 226 V30 L30 8" fill="none" stroke="#394150" stroke-width="2"/>
 
   <g fill="none" stroke="url(#heat)" stroke-width="20" stroke-linecap="butt">
     <path d="M53.5 85 A86 86 0 0 1 202.5 85"/>

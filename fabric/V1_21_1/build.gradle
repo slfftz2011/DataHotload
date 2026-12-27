@@ -51,6 +51,9 @@ tasks.named('processResources', ProcessResources).configure {
             loader_version    : fabric_loader_version
     ]
     inputs.properties replaceProperties
+    from('../../assets/mod-icon.png') {
+        rename { 'icon.png' }
+    }
 
     filesMatching(['fabric.mod.json']) {
         expand replaceProperties

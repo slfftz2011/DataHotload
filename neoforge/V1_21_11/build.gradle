@@ -43,6 +43,9 @@ tasks.named('processResources', ProcessResources).configure {
             description      : mod_description
     ]
     inputs.properties replaceProperties
+    from('../../assets/mod-icon.png') {
+        rename { 'icon.png' }
+    }
     filesMatching('META-INF/neoforge.mods.toml') {
         expand replaceProperties
     }

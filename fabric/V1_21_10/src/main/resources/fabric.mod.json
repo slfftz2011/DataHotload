@@ -10,6 +10,7 @@
   "contact": {},
   "license": "MIT",
   "environment": "*",
+  "icon": "icon.png",
   "entrypoints": {
     "main": [
       "com.slfftz.datahotload.fabric.DataHotloadFabric"

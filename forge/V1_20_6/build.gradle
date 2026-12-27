@@ -49,6 +49,9 @@ tasks.named('processResources', ProcessResources).configure {
             mod_description   : mod_description
     ]
     inputs.properties replaceProperties
+    from('../../assets/mod-icon.png') {
+        rename { 'icon.png' }
+    }
     filesMatching(['META-INF/mods.toml']) {
         expand replaceProperties
     }

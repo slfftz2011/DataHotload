@@ -55,6 +55,9 @@ tasks.named('processResources', ProcessResources).configure {
             minecraft_version : minecraft_version
     ]
     inputs.properties replaceProperties
+    from('../../assets/mod-icon.png') {
+        rename { 'icon.png' }
+    }
     filesMatching(['META-INF/mods.toml']) {
         expand replaceProperties
     }

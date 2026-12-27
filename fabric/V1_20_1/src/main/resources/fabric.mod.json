@@ -8,6 +8,7 @@
   "contact": {},
   "license": "MIT",
   "environment": "*",
+  "icon": "icon.png",
   "entrypoints": {
     "main": ["com.slfftz.datahotload.fabric.DataHotloadFabric"],
     "client": ["com.slfftz.datahotload.fabric.client.DataHotloadFabricClient"],

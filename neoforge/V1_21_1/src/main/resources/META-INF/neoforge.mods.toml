@@ -11,6 +11,7 @@ version = "${version}"
 displayName = "${displayName}"
 description = '''${description}'''
 authors = "slfftz"
+logoFile = "icon.png"
 displayURL = ""
 
 # Dependencies
